@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import tempfile
 import traceback
+from datetime import date
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
@@ -32,6 +33,15 @@ def make_ocr_engine():
     except ModelsNotReady:
         return None
     return OcrEngine()
+
+
+def default_export_path(src: Path, today: date | None = None) -> Path:
+    """元のファイル名を使わない書き出し名（kuronuri_年月日_番号.pdf）。元の名前に当事者名があってもAIに渡らないように。"""
+    stamp = (today or date.today()).strftime("%Y%m%d")
+    n = 1
+    while (p := src.parent / f"kuronuri_{stamp}_{n}.pdf").exists():
+        n += 1
+    return p
 
 
 class Loaded:
@@ -274,7 +284,7 @@ class MainWindow(QMainWindow):
     # --- 書き出し ---
 
     def default_export_path(self) -> Path:
-        return self.src_name.with_name(self.src_name.stem + "_kuronuri.pdf")
+        return default_export_path(self.src_name)
 
     def choose_export(self):
         if not self.analysis:

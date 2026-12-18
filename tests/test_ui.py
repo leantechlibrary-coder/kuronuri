@@ -61,3 +61,16 @@ def test_failed_load_keeps_previous_file(qtbot, loan_pdf, tmp_path, monkeypatch)
     qtbot.waitUntil(lambda: bool(warnings) and win._thread is None, timeout=10000)
     assert win.analysis is first and win.src_pdf == loan_pdf
     assert win.export_to(tmp_path / "o.pdf", quiet=True)
+
+
+def test_default_export_name_hides_source_name(tmp_path):
+    from datetime import date
+
+    from kuronuri.ui.main_window import default_export_path
+
+    src = tmp_path / "山田_借用書.pdf"
+    today = date(2026, 12, 18)
+    p = default_export_path(src, today)
+    assert p == tmp_path / "kuronuri_20261218_1.pdf"
+    p.write_bytes(b"x")
+    assert default_export_path(src, today) == tmp_path / "kuronuri_20261218_2.pdf"
