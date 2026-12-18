@@ -43,7 +43,8 @@
 ### 決めたこと（Opuさん、指示と設定の見直しで「全部入りで進めて」）
 - 「終わった」の判断を `scripts/check.sh` に任せる。CI（.github/workflows/test.yml、Windows）も同じものを回す。ジョブ名は `test` で、mainのブランチ保護の必須チェックにする予定（設定はOpuさん）。
 - check.sh が通ったら、PRは下書きで開いてよい。マージはOpuさん。
-- 権限のひな形を見直した: git commit の毎回の確認をやめた（コミットは戻せるため）。force push は main 向けだけ止め、作業ブランチの --force-with-lease は使える。gh pr merge と gh api のマージを禁止に足した。git reset --hard と git clean も禁止（作業を消して戻せないため）。
+- 権限のひな形を見直した: git add・git commit・下書きPRの作成は確かめずに動かす（コミットは戻せるため）。main が入る push は全部止める（作業ブランチの --force-with-lease は使える）。gh pr merge と gh api のマージを禁止に足した。git reset --hard・git clean・git checkout -- ・git restore .・git stash drop/clear・git branch -D も禁止（作業を消して戻せないため）。
+- 設定の禁止は命令の文字の形で見るので、すべての抜け道は塞げない（main にいるときの素の git push など）。だから本当の守りは GitHub のブランチ保護。
 - 理由: プロジェクトのスレッド（クラウド）はリポジトリの .claude/settings.json の禁止を引き継がないので、本当に効く守りは GitHub のブランチ保護とCI。設定ファイルは手元の Claude Code 向けの守り。
 - 部品をハッシュ付きで固定した（requirements.txt / requirements-dev.txt）。テストに要る pytest・pytest-qt・colorama は requirements-dev.in に書いた（これまで書かれていなかった）。
 - AGENTS.md の「非公開の予定」を事実（公開している）に直した。
