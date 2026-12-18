@@ -51,3 +51,5 @@
 
 ### 直したテスト
 - test_ui の2件が時々落ちていた（10回に1回ほど）。読み込みのスレッドが終わる前に書き出していたため。書き出しは読み込み中は受け付けない作りなので、テスト側でスレッドが終わるまで待つようにした。
+
+- 2026-12-18（PRレビュー後）: PR review toolkit の指摘で、`git -C <dir> push origin main` のような git の全体オプション付きの書き方と、`git push --all` / `--mirror` が deny をすり抜けると分かった。`git * push*main*` などの形と `--all` / `--mirror` を deny に足した。本当の守りは GitHub の main の保護（ruleset）。
