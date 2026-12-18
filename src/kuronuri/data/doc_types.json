@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "updated": "2026-12-18",
+  "about": "事件類型ごとによく出る書類と、その書類に必ず書かれる項目。kuronuri の自動の白抜きが読む。keywords は正規表現（NFKCで全角半角をそろえた行に当てる）。読みやすい版は docs/doc_types.md。",
+  "case_types": [
+    {
+      "id": "baibai",
+      "name": "売買代金請求",
+      "book": "紛争類型別の要件事実 第1章（売買契約に基づく代金支払請求）",
+      "documents": ["baibai_keiyaku", "seikyusho", "nouhinsho", "ryoshusho", "naiyo_shomei_saikoku"],
+      "sources": ["courts_baibai", "courts_list", "freee_baibai", "nta_invoice"]
+    },
+    {
+      "id": "kashikin",
+      "name": "貸金返還請求・保証債務履行請求",
+      "book": "紛争類型別の要件事実 第2章（貸金返還請求及び保証債務履行請求）",
+      "documents": ["kinsen_shohi", "hosho_keiyaku", "ryoshusho", "tsucho_furikomi", "naiyo_shomei_saikoku"],
+      "sources": ["courts_kashikin", "courts_list", "watch_shakuyo", "mf_hosho"]
+    },
+    {
+      "id": "shoyuken_akewatashi",
+      "name": "所有権に基づく不動産明渡請求",
+      "book": "紛争類型別の要件事実 第3章（所有権に基づく不動産明渡請求）",
+      "documents": ["toki_jiko", "hyoka_shomei", "baibai_keiyaku", "naiyo_shomei_kaijo"],
+      "sources": ["moj_toki", "courts_tatemono", "businesslawyers_toc"]
+    },
+    {
+      "id": "toki",
+      "name": "不動産登記手続請求",
+      "book": "紛争類型別の要件事実 第4章（不動産登記手続請求）",
+      "documents": ["toki_jiko", "baibai_keiyaku", "hyoka_shomei"],
+      "sources": ["moj_toki", "businesslawyers_toc", "freee_baibai"]
+    },
+    {
+      "id": "chintai_akewatashi",
+      "name": "賃貸借契約の終了に基づく不動産明渡請求（賃料・敷金・原状回復を含む）",
+      "book": "紛争類型別の要件事実 第5章（賃貸借契約の終了に基づく不動産明渡請求）",
+      "documents": ["chintai_keiyaku", "hosho_keiyaku", "naiyo_shomei_saikoku", "naiyo_shomei_kaijo", "toki_jiko", "hyoka_shomei", "ryoshusho"],
+      "sources": ["courts_tatemono", "courts_list", "mf_chintai", "mf_hosho", "watch_kaijo"]
+    },
+    {
+      "id": "dosan",
+      "name": "動産引渡請求",
+      "book": "紛争類型別の要件事実 第6章（動産引渡請求）",
+      "documents": ["baibai_keiyaku", "nouhinsho", "ryoshusho", "naiyo_shomei_kaijo"],
+      "sources": ["businesslawyers_toc", "freee_baibai"]
+    },
+    {
+      "id": "yuzuriuke",
+      "name": "譲受債権請求",
+      "book": "紛争類型別の要件事実 第7章（譲受債権請求）",
+      "documents": ["saiken_joto_keiyaku", "saiken_joto_tsuchi", "haitatsu_shomei", "kinsen_shohi", "baibai_keiyaku"],
+      "sources": ["mf_joto", "businesslawyers_toc"]
+    },
+    {
+      "id": "ukeoi",
+      "name": "請負代金請求",
+      "book": "裁判所の訴状書式にある類型（本の章立てにあるかは未確認）",
+      "documents": ["ukeoi_keiyaku", "mitsumori", "chumonsho_ukesho", "seikyusho", "naiyo_shomei_saikoku"],
+      "sources": ["courts_ukeoi", "courts_list", "mlit_19jo", "mlit_chumonsho"]
+    }
+  ],
+  "doc_types": [
+    {
+      "id": "kinsen_shohi",
+      "name": "金銭消費貸借契約書・借用書",
+      "title_keywords": ["金銭消費貸借", "消費貸借契約", "借用書", "借用証書", "借用証", "金銭借用"],
+      "items": [
+        {"label": "借りた日・交付日", "keywords": ["貸し付け", "貸付", "借り受け", "借受", "交付", "受領", "貸与"]},
+        {"label": "金額（元本）", "keywords": ["借入金", "貸付金", "元金", "元本", "金額"]},
+        {"label": "返済期日", "keywords": ["返済期", "弁済期", "返済期限", "支払期日", "期日まで"]},
+        {"label": "返済方法", "keywords": ["返済方法", "分割", "毎月", "一括", "振込", "持参"]},
+        {"label": "利息", "keywords": ["利息", "利率", "年[0-9.]+ ?%", "年[0-9.]+パーセント"]},
+        {"label": "遅延損害金", "keywords": ["遅延損害金", "損害金"]},
+        {"label": "期限の利益の喪失", "keywords": ["期限の利益"]},
+        {"label": "作成日", "keywords": ["作成"]}
+      ],
+      "sources": ["watch_shakuyo", "courts_kashikin"]
+    },
+    {
+      "id": "hosho_keiyaku",
+      "name": "保証契約書（連帯保証・根保証）",
+      "title_keywords": ["保証契約", "連帯保証", "根保証", "保証書", "保証人"],
+      "items": [
+        {"label": "保証する債務（主たる債務）", "keywords": ["主たる債務", "保証債務", "被保証", "債務を保証", "連帯して"]},
+        {"label": "極度額", "keywords": ["極度額", "上限"]},
+        {"label": "元本確定", "keywords": ["元本確定", "確定期日"]},
+        {"label": "保証の範囲", "keywords": ["範囲", "利息", "損害金", "違約金"]}
+      ],
+      "sources": ["mf_hosho"]
+    },
+    {
+      "id": "baibai_keiyaku",
+      "name": "売買契約書",
+      "title_keywords": ["売買契約", "売買基本契約", "取引基本契約", "譲渡契約書"],
+      "items": [
+        {"label": "売買の目的物", "keywords": ["目的物", "商品", "品名", "数量", "物件の表示", "売買物件", "型式", "車台番号"]},
+        {"label": "代金と支払方法", "keywords": ["代金", "売買価格", "支払方法", "支払期日", "支払時期", "手付"]},
+        {"label": "引渡し", "keywords": ["引渡", "引き渡", "納品", "納期"]},
+        {"label": "所有権の移転", "keywords": ["所有権", "移転登記"]},
+        {"label": "検査", "keywords": ["検査", "検収"]},
+        {"label": "遅延損害金", "keywords": ["遅延損害金", "損害金"]},
+        {"label": "契約不適合責任", "keywords": ["契約不適合", "瑕疵"]},
+        {"label": "解除", "keywords": ["解除"]},
+        {"label": "合意管轄", "keywords": ["管轄"]}
+      ],
+      "sources": ["freee_baibai", "courts_baibai"]
+    },
+    {
+      "id": "chintai_keiyaku",
+      "name": "賃貸借契約書",
+      "title_keywords": ["賃貸借契約", "建物賃貸借", "土地賃貸借", "定期借家", "借家契約", "賃貸住宅"],
+      "items": [
+        {"label": "物件の表示", "keywords": ["物件", "所在", "名称", "構造", "床面積", "部屋番号", "号室"]},
+        {"label": "使用目的", "keywords": ["使用目的", "用途", "住居", "事務所"]},
+        {"label": "契約期間・更新", "keywords": ["契約期間", "賃貸借期間", "期間", "更新"]},
+        {"label": "賃料・共益費", "keywords": ["賃料", "家賃", "共益費", "管理費", "支払期限", "毎月"]},
+        {"label": "敷金", "keywords": ["敷金", "保証金", "償却", "礼金"]},
+        {"label": "禁止行為", "keywords": ["禁止", "転貸", "譲渡"]},
+        {"label": "解除・解約", "keywords": ["解除", "解約", "催告"]},
+        {"label": "明渡し・原状回復", "keywords": ["明渡", "明け渡", "原状回復", "修繕"]},
+        {"label": "連帯保証", "keywords": ["連帯保証", "極度額"]}
+      ],
+      "sources": ["mf_chintai", "courts_tatemono", "mlit_hyojun"]
+    },
+    {
+      "id": "ukeoi_keiyaku",
+      "name": "請負契約書（工事請負契約書）",
+      "title_keywords": ["請負契約", "工事請負", "業務委託契約", "工事契約"],
+      "items": [
+        {"label": "工事内容", "keywords": ["工事内容", "工事名", "工事の内容", "業務内容", "仕様"]},
+        {"label": "請負代金の額", "keywords": ["請負代金", "契約金額", "代金", "報酬"]},
+        {"label": "着手・完成の時期（工期）", "keywords": ["着手", "完成", "工期", "竣工"]},
+        {"label": "前払・出来高払", "keywords": ["前払", "前金", "出来形", "出来高", "中間"]},
+        {"label": "設計変更・中止のときの扱い", "keywords": ["設計変更", "変更", "中止", "延期"]},
+        {"label": "不可抗力", "keywords": ["不可抗力", "天災"]},
+        {"label": "物価変動", "keywords": ["物価", "価格の変動"]},
+        {"label": "第三者の損害", "keywords": ["第三者"]},
+        {"label": "資材・機械の提供", "keywords": ["資材", "機械", "支給", "貸与"]},
+        {"label": "完成検査と引渡し", "keywords": ["検査", "引渡", "引き渡"]},
+        {"label": "完成後の支払", "keywords": ["支払時期", "支払方法", "支払期日", "支払"]},
+        {"label": "契約不適合責任", "keywords": ["契約不適合", "瑕疵", "保証保険"]},
+        {"label": "遅延利息・違約金", "keywords": ["遅延利息", "違約金", "損害金"]},
+        {"label": "紛争の解決方法", "keywords": ["紛争", "管轄", "審査会"]}
+      ],
+      "sources": ["mlit_19jo", "courts_ukeoi"]
+    },
+    {
+      "id": "chumonsho_ukesho",
+      "name": "注文書・注文請書",
+      "title_keywords": ["注文書", "発注書", "注文請書", "請書"],
+      "items": [
+        {"label": "工事・品目の内容", "keywords": ["工事", "品名", "内容", "仕様", "数量"]},
+        {"label": "金額", "keywords": ["金額", "代金", "単価"]},
+        {"label": "着手・完成・納期", "keywords": ["着手", "完成", "工期", "納期", "納入"]},
+        {"label": "支払", "keywords": ["支払", "前払", "出来高"]},
+        {"label": "基本契約・約款によること", "keywords": ["約款", "基本契約"]}
+      ],
+      "sources": ["mlit_chumonsho"]
+    },
+    {
+      "id": "mitsumori",
+      "name": "見積書",
+      "title_keywords": ["見積書", "御見積", "お見積"],
+      "items": [
+        {"label": "件名・内容", "keywords": ["件名", "工事名", "品名", "内容", "仕様", "数量", "単価"]},
+        {"label": "見積金額", "keywords": ["見積金額", "合計", "小計", "消費税"]},
+        {"label": "有効期限・納期", "keywords": ["有効期限", "納期", "工期"]}
+      ],
+      "sources": ["mlit_19jo"]
+    },
+    {
+      "id": "seikyusho",
+      "name": "請求書",
+      "title_keywords": ["請求書", "御請求", "ご請求"],
+      "items": [
+        {"label": "取引の年月日", "keywords": ["取引日", "納品日", "年月日"]},
+        {"label": "取引の内容", "keywords": ["品名", "内容", "摘要", "数量", "単価"]},
+        {"label": "金額・税率・消費税額", "keywords": ["合計", "小計", "請求金額", "消費税", "税率", "[0-9]+ ?%"]},
+        {"label": "支払期限", "keywords": ["支払期限", "支払期日", "お支払"]},
+        {"label": "登録番号", "keywords": ["登録番号"]}
+      ],
+      "sources": ["nta_invoice"]
+    },
+    {
+      "id": "nouhinsho",
+      "name": "納品書・受領書",
+      "title_keywords": ["納品書", "受領書", "物品受領", "検収書"],
+      "items": [
+        {"label": "品名・数量", "keywords": ["品名", "品番", "数量", "単価", "内容"]},
+        {"label": "金額", "keywords": ["合計", "金額", "消費税"]},
+        {"label": "納品日・受領日", "keywords": ["納品日", "受領日", "納入日", "検収日"]}
+      ],
+      "sources": ["nta_invoice"]
+    },
+    {
+      "id": "ryoshusho",
+      "name": "領収書・レシート",
+      "title_keywords": ["領収書", "領収証", "レシート", "受取書"],
+      "items": [
+        {"label": "受け取った年月日", "keywords": ["年月日", "日付"]},
+        {"label": "但し書き（何の代金か）", "keywords": ["但し", "但", "として", "品代", "内訳"]},
+        {"label": "金額・税率・消費税額", "keywords": ["金額", "合計", "消費税", "税率", "内税", "[0-9]+ ?%"]},
+        {"label": "登録番号", "keywords": ["登録番号"]}
+      ],
+      "sources": ["nta_invoice"]
+    },
+    {
+      "id": "naiyo_shomei_saikoku",
+      "name": "催告書・請求書（内容証明）",
+      "title_keywords": ["催告書", "督促状", "通知書", "請求書", "ご通知"],
+      "items": [
+        {"label": "対象の債務（契約名・日付・金額・期限）", "keywords": ["契約", "締結", "金額", "支払期限", "未払", "滞納", "残額"]},
+        {"label": "催告期限", "keywords": ["までに", "以内に", "期限"]},
+        {"label": "期限までに払わないときの扱い", "keywords": ["解除", "法的手続", "訴訟"]},
+        {"label": "通知日", "keywords": ["通知", "差出"]}
+      ],
+      "sources": ["watch_kaijo"]
+    },
+    {
+      "id": "naiyo_shomei_kaijo",
+      "name": "契約解除通知書（内容証明）",
+      "title_keywords": ["解除通知", "契約解除", "解約通知", "解除の通知"],
+      "items": [
+        {"label": "解除する契約の特定", "keywords": ["契約", "締結", "年月日"]},
+        {"label": "解除の意思表示", "keywords": ["解除", "解約"]},
+        {"label": "解除の理由・根拠", "keywords": ["理由", "不履行", "未払", "滞納", "第[0-9]+条", "条項"]},
+        {"label": "催告期限（催告解除のとき）", "keywords": ["までに", "以内に", "期限"]},
+        {"label": "通知日", "keywords": ["通知", "差出"]}
+      ],
+      "sources": ["watch_kaijo"]
+    },
+    {
+      "id": "saiken_joto_keiyaku",
+      "name": "債権譲渡契約書",
+      "title_keywords": ["債権譲渡契約", "債権売買"],
+      "items": [
+        {"label": "譲渡する債権の特定（契約・額・弁済期）", "keywords": ["債権", "原契約", "弁済期", "金額", "元本"]},
+        {"label": "譲渡日", "keywords": ["譲渡日", "譲渡する", "譲り渡"]},
+        {"label": "譲渡代金", "keywords": ["譲渡代金", "代金"]},
+        {"label": "対抗要件（通知・承諾）", "keywords": ["通知", "承諾", "確定日付"]}
+      ],
+      "sources": ["mf_joto"]
+    },
+    {
+      "id": "saiken_joto_tsuchi",
+      "name": "債権譲渡通知書",
+      "title_keywords": ["債権譲渡通知", "譲渡通知"],
+      "items": [
+        {"label": "譲渡した債権の特定（契約・額・弁済期）", "keywords": ["債権", "契約", "弁済期", "金額"]},
+        {"label": "譲渡した日", "keywords": ["譲渡", "譲り渡"]},
+        {"label": "今後の支払先", "keywords": ["支払", "弁済"]}
+      ],
+      "sources": ["mf_joto"]
+    },
+    {
+      "id": "haitatsu_shomei",
+      "name": "配達証明書",
+      "title_keywords": ["配達証明", "郵便物配達証明"],
+      "items": [
+        {"label": "配達した日", "keywords": ["配達", "年月日"]},
+        {"label": "引受番号・差出日", "keywords": ["引受", "差出"]}
+      ],
+      "sources": []
+    },
+    {
+      "id": "toki_jiko",
+      "name": "登記事項証明書（不動産）",
+      "title_keywords": ["登記事項証明", "全部事項証明", "登記簿謄本", "表題部", "権利部"],
+      "items": [
+        {"label": "表題部（所在・地番・家屋番号・地目・地積・種類・構造・床面積）", "keywords": ["表題部", "所在", "地番", "家屋番号", "地目", "地積", "種類", "構造", "床面積", "敷地権"]},
+        {"label": "甲区（所有権・原因・差押え）", "keywords": ["甲区", "所有権", "原因", "売買", "相続", "差押", "仮処分", "仮登記"]},
+        {"label": "乙区（抵当権など）", "keywords": ["乙区", "抵当権", "根抵当", "地上権", "賃借権", "債権額", "極度額"]},
+        {"label": "受付年月日", "keywords": ["受付", "順位"]}
+      ],
+      "sources": ["moj_toki"]
+    },
+    {
+      "id": "hyoka_shomei",
+      "name": "固定資産評価証明書",
+      "title_keywords": ["評価証明", "固定資産課税台帳", "評価額証明"],
+      "items": [
+        {"label": "物件の所在・地番・家屋番号", "keywords": ["所在", "地番", "家屋番号"]},
+        {"label": "地目・地積・種類・床面積", "keywords": ["地目", "地積", "種類", "構造", "床面積"]},
+        {"label": "評価額・年度", "keywords": ["評価額", "価格", "年度"]}
+      ],
+      "sources": ["courts_tatemono"]
+    },
+    {
+      "id": "tsucho_furikomi",
+      "name": "通帳・振込明細",
+      "title_keywords": ["振込", "取引明細", "入出金明細", "通帳", "ご利用明細"],
+      "items": [
+        {"label": "取引日", "keywords": ["取引日", "年月日", "日付"]},
+        {"label": "金額", "keywords": ["金額", "お支払", "お預り", "振込金額", "残高"]},
+        {"label": "摘要", "keywords": ["摘要", "内容", "振込"]}
+      ],
+      "sources": []
+    }
+  ],
+  "sources": {
+    "courts_list": {"title": "裁判所「民事訴訟・少額訴訟で使う書式」", "url": "https://www.courts.go.jp/saiban/syosiki/syosiki_minzi_sosyou/index.html"},
+    "courts_kashikin": {"title": "裁判所 訴状記載例（貸金）", "url": "https://www.courts.go.jp/vc-files/courts/2025/syoshiki/minzi/sosyou/202510sojoukashikinkisairei.pdf"},
+    "courts_baibai": {"title": "裁判所 訴状記載例（売買代金）", "url": "https://www.courts.go.jp/vc-files/courts/2025/syoshiki/minzi/sosyou/202510sojoubaibaikisairei.pdf"},
+    "courts_tatemono": {"title": "裁判所 訴状記載例（建物明渡）", "url": "https://www.courts.go.jp/vc-files/courts/2025/syoshiki/minzi/sosyou/202510sojoutatemonoakewatashikisairei.pdf"},
+    "courts_ukeoi": {"title": "裁判所 訴状記載例（請負代金）", "url": "https://www.courts.go.jp/vc-files/courts/2025/syoshiki/minzi/sosyou/202510sojouukeoidaikinkisairei.pdf"},
+    "businesslawyers_toc": {"title": "要件事実入門 紛争類型別編 第2版（目次。紛争類型の章立ての照合に使用）", "url": "https://www.businesslawyers.jp/lib/publications/4efe49d8b05d6d9d5903a366240eb0fdb811d6050cf167eb6c832eff19528bee"},
+    "moj_toki": {"title": "法務省「不動産登記のABC」", "url": "https://www.moj.go.jp/MINJI/minji02.html"},
+    "mlit_19jo": {"title": "国土交通省 近畿地方整備局「建設工事の請負契約」（建設業法19条の記載事項）", "url": "https://www.kkr.mlit.go.jp/kensei/kensetugyo/pdf/08.pdf"},
+    "mlit_chumonsho": {"title": "国土交通省「注文書及び請書による契約の締結について」", "url": "https://www.mlit.go.jp/totikensangyo/const/content/001912972.pdf"},
+    "mlit_hyojun": {"title": "国土交通省「賃貸住宅標準契約書について」", "url": "https://www.mlit.go.jp/jutakukentiku/house/torikumi/keiyaku/kei01.html"},
+    "nta_invoice": {"title": "国税庁「適格請求書等保存方式の概要」", "url": "https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/0022009-090.pdf"},
+    "watch_shakuyo": {"title": "契約ウォッチ「借用書とは？」", "url": "https://keiyaku-watch.jp/media/kisochishiki/shakuyo-sho/"},
+    "watch_kaijo": {"title": "契約ウォッチ「契約解除通知書とは？」", "url": "https://keiyaku-watch.jp/media/kisochishiki/keiyakukaijyo_tsutisyo/"},
+    "freee_baibai": {"title": "freee「売買契約書とは」", "url": "https://www.freee.co.jp/kb/kb-contract/sales_contract/"},
+    "mf_chintai": {"title": "マネーフォワード クラウド契約「賃貸借契約書とは」", "url": "https://biz.moneyforward.com/contract/basic/1439/"},
+    "mf_hosho": {"title": "マネーフォワード クラウド契約「根保証契約とは」", "url": "https://biz.moneyforward.com/contract/basic/5356/"},
+    "mf_joto": {"title": "マネーフォワード クラウド契約「債権譲渡通知書とは」", "url": "https://biz.moneyforward.com/contract/basic/3195/"}
+  }
+}

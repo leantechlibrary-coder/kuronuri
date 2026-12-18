@@ -1,0 +1,45 @@
+"""画面のテスト（offscreen）。"""
+
+from __future__ import annotations
+
+import pymupdf
+
+from kuronuri.core.plan import MANUAL
+from kuronuri.ui.main_window import MainWindow
+from kuronuri.ui.page_view import MODE_BLACK, MODE_KEEP
+
+
+def test_open_draw_and_export(qtbot, loan_pdf, tmp_path):
+    win = MainWindow(use_ocr=False)
+    qtbot.addWidget(win)
+    win.load(loan_pdf)
+    qtbot.waitUntil(lambda: win.analysis is not None, timeout=10000)
+    assert win.analysis.doc_type.id == "kinsen_shohi"
+    plan = win.analysis.plans[0]
+    n_keep, n_black = len(plan.keeps), len(plan.blacks)
+    win.view.add_box((60, 320, 300, 340), MODE_KEEP)
+    win.view.add_box((60, 340, 100, 360), MODE_BLACK)
+    assert len(plan.keeps) == n_keep + 1 and len(plan.blacks) == n_black + 1
+    # 選び直しても手の四角は残る
+    win.reselect()
+    plan = win.analysis.plans[0]
+    assert any(b.source == MANUAL for b in plan.keeps) and any(b.source == MANUAL for b in plan.blacks)
+    # 消す
+    box = next(b for b in plan.keeps if b.source == MANUAL)
+    win.view.remove_box(box)
+    assert not any(b.source == MANUAL for b in plan.keeps)
+    out = tmp_path / "o.pdf"
+    assert win.export_to(out, quiet=True)
+    d = pymupdf.open(str(out))
+    assert d[0].get_text().strip() == ""
+    d.close()
+
+
+def test_doc_type_can_be_chosen(qtbot, loan_pdf):
+    win = MainWindow(use_ocr=False)
+    qtbot.addWidget(win)
+    win.load(loan_pdf)
+    qtbot.waitUntil(lambda: win.analysis is not None, timeout=10000)
+    win.doc_box.setCurrentIndex(win.doc_box.findData("chintai_keiyaku"))
+    win.reselect()
+    assert win.analysis.doc_type.id == "chintai_keiyaku"
