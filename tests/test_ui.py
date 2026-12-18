@@ -13,7 +13,8 @@ def test_open_draw_and_export(qtbot, loan_pdf, tmp_path):
     win = MainWindow(use_ocr=False)
     qtbot.addWidget(win)
     win.load(loan_pdf)
-    qtbot.waitUntil(lambda: win.analysis is not None, timeout=10000)
+    # 読み込みのスレッドが終わるまで待つ（終わる前は書き出しを受け付けない）
+    qtbot.waitUntil(lambda: win.analysis is not None and win._thread is None, timeout=10000)
     assert win.analysis.doc_type.id == "kinsen_shohi"
     plan = win.analysis.plans[0]
     n_keep, n_black = len(plan.keeps), len(plan.blacks)
@@ -39,7 +40,8 @@ def test_doc_type_can_be_chosen(qtbot, loan_pdf):
     win = MainWindow(use_ocr=False)
     qtbot.addWidget(win)
     win.load(loan_pdf)
-    qtbot.waitUntil(lambda: win.analysis is not None, timeout=10000)
+    # 読み込みのスレッドが終わるまで待つ（終わる前は書き出しを受け付けない）
+    qtbot.waitUntil(lambda: win.analysis is not None and win._thread is None, timeout=10000)
     win.doc_box.setCurrentIndex(win.doc_box.findData("chintai_keiyaku"))
     win.reselect()
     assert win.analysis.doc_type.id == "chintai_keiyaku"

@@ -37,3 +37,19 @@
 ### 書き出しの名前（同じ日）
 - 書き出しの名前を最初に出すとき、元のファイル名を使わず「kuronuri_年月日_番号.pdf」にした（同じ名前があれば番号を増やす）。保存の画面で変えられる。Opuさんが選んだ（案1）。
 - 理由: 前の「元の名前_kuronuri.pdf」だと、元のファイル名に当事者名があるとき、AIに渡すファイル名にも出てしまうため。
+
+## 2026-12-18 チェックの仕組みとCI
+
+### 決めたこと（Opuさん、指示と設定の見直しで「全部入りで進めて」）
+- 「終わった」の判断を `scripts/check.sh` に任せる。CI（.github/workflows/test.yml、Windows）も同じものを回す。ジョブ名は `test` で、mainのブランチ保護の必須チェックにする予定（設定はOpuさん）。
+- check.sh が通ったら、PRは下書きで開いてよい。マージはOpuさん。
+- 権限のひな形を見直した: git add・git commit・下書きPRの作成は確かめずに動かす（コミットは戻せるため）。main が入る push は全部止める（作業ブランチの --force-with-lease は使える）。gh pr merge と gh api のマージを禁止に足した。git reset --hard・git clean・git checkout -- ・git restore .・git stash drop/clear・git branch -D も禁止（作業を消して戻せないため）。
+- 設定の禁止は命令の文字の形で見るので、すべての抜け道は塞げない（main にいるときの素の git push など）。だから本当の守りは GitHub のブランチ保護。
+- 理由: プロジェクトのスレッド（クラウド）はリポジトリの .claude/settings.json の禁止を引き継がないので、本当に効く守りは GitHub のブランチ保護とCI。設定ファイルは手元の Claude Code 向けの守り。
+- 部品をハッシュ付きで固定した（requirements.txt / requirements-dev.txt）。テストに要る pytest・pytest-qt・colorama は requirements-dev.in に書いた（これまで書かれていなかった）。
+- AGENTS.md の「非公開の予定」を事実（公開している）に直した。
+
+### 直したテスト
+- test_ui の2件が時々落ちていた（10回に1回ほど）。読み込みのスレッドが終わる前に書き出していたため。書き出しは読み込み中は受け付けない作りなので、テスト側でスレッドが終わるまで待つようにした。
+
+- 2026-12-18（PRレビュー後）: PR review toolkit の指摘で、`git -C <dir> push origin main` のような git の全体オプション付きの書き方と、`git push --all` / `--mirror` が deny をすり抜けると分かった。`git -* push*main*` などの形（`git commit -m` の文面に当たらないよう、全体オプションの `-` で始まる形に限る）と `--all` / `--mirror` を deny に足した。本当の守りは GitHub の main の保護（ruleset）。
