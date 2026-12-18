@@ -1,0 +1,14 @@
+# アプリが動くのに要るもの。requirements.txt は次で作る（ハッシュ付き）:
+#   pip-compile --generate-hashes --output-file=requirements.txt requirements.in
+PyQt6
+SudachiPy
+SudachiDict-core
+# PDF（PyMuPDF はAGPL。1.x は余計な部品を引き込まないので 1.28 に固定）
+PyMuPDF==1.28.2
+Pillow
+numpy
+# OCR（ONNX のモデルを onnxruntime で動かす。PaddlePaddle などは入れない）
+onnxruntime
+opencv-python-headless
+pyclipper
+PyYAML

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kuronuri"
+version = "0.1.0"
+description = "AIに見せる所だけ白く残し、ほかを黒く塗るPDFツール（PCの中だけで動く）"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = [
+    "PyQt6",
+    "SudachiPy",
+    "SudachiDict-core",
+    "PyMuPDF==1.28.2",
+    "Pillow",
+    "numpy",
+    "onnxruntime",
+    "opencv-python-headless",
+    "pyclipper",
+    "PyYAML",
+]
+
+[project.scripts]
+kuronuri = "kuronuri.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kuronuri = ["data/*.json", "core/*.ps1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
