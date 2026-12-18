@@ -109,6 +109,10 @@ def export_pdf(src: Path, plans: list[PagePlan], dest: Path, dpi: int = EXPORT_D
             raise
     except PdfError as e:
         raise ExportError(str(e)) from e
+    except (OSError, RuntimeError) as e:
+        # 書き出し先が別のアプリで開かれている・書き込めない・PDFの処理に失敗した、など
+        raise ExportError("書き出せませんでした。書き出し先のファイルが別のアプリで開かれていないか、"
+                          "書き込める場所かを確かめてください。") from e
     finally:
         out.close()
         doc.close()

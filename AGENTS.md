@@ -52,3 +52,4 @@ kuronuri は、PDFのうちAIに見せる所だけを白く残し、ほかを全
 
 ## PRの書き方
 - 何を変えたか、なぜか、テストの結果、残っている課題を日本語で短く書く。
+- PRは pr-review-toolkit（/pr-review-toolkit:review-pr）でレビューし、はっきりした問題は直してから、判断が要るものはOpuさんに聞く。

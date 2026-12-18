@@ -43,3 +43,21 @@ def test_doc_type_can_be_chosen(qtbot, loan_pdf):
     win.doc_box.setCurrentIndex(win.doc_box.findData("chintai_keiyaku"))
     win.reselect()
     assert win.analysis.doc_type.id == "chintai_keiyaku"
+
+
+def test_failed_load_keeps_previous_file(qtbot, loan_pdf, tmp_path, monkeypatch):
+    from kuronuri.ui import main_window
+
+    warnings = []
+    monkeypatch.setattr(main_window.QMessageBox, "warning", lambda *a, **k: warnings.append(a))
+    win = MainWindow(use_ocr=False)
+    qtbot.addWidget(win)
+    win.load(loan_pdf)
+    qtbot.waitUntil(lambda: win.analysis is not None and win._thread is None, timeout=10000)
+    first = win.analysis
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"not a pdf")
+    win.load(bad)
+    qtbot.waitUntil(lambda: bool(warnings) and win._thread is None, timeout=10000)
+    assert win.analysis is first and win.src_pdf == loan_pdf
+    assert win.export_to(tmp_path / "o.pdf", quiet=True)

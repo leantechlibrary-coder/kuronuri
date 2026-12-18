@@ -5,7 +5,7 @@ from __future__ import annotations
 from .detect import Detector, Hit
 from .geometry import Rect, clip, expand, union_all
 from .pdf_text import PageText
-from .table import KIND_PERSON, ReplacementTable
+from .table import KIND_PERSON, ReplacementTable, TableError
 
 KIND_WORD = "その他"
 
@@ -19,7 +19,7 @@ def make_detector(must_hide: list[str] | None = None) -> Detector:
             continue
         try:
             table.add_entry(w, KIND_WORD)
-        except Exception:
+        except TableError:
             table.add_entry(w, KIND_PERSON)
     return Detector(table)
 

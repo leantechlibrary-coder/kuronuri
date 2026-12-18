@@ -180,7 +180,7 @@ def read_pdf(
     progress: Callable[[int, int], None] | None = None,
     ocr_dpi: int = OCR_DPI,
 ) -> PdfDoc:
-    """PDFを読む。OCRが要るページがあるのに ocr_engine が無ければ PdfError。"""
+    """PDFを読む。OCRが要るページがあるのに ocr_engine が無ければ、そのページは source="none"（kuronuri の変更）。"""
     doc = open_pdf(path)
     try:
         pages: list[PageText] = []
@@ -195,7 +195,8 @@ def read_pdf(
             if needs_ocr(layer_text) and ocr_engine is None:
                 # kuronuri：OCRが使えなくても止めない（そのページは手で囲んでもらう）
                 source = "none"
-                reasons.append("文字の層がなく、OCRも使えないので、自動では選べません。見せる所を手で囲んでください")
+                reasons.append("文字の層がなく、OCRも使えないので、自動では選べません。見せる所を手で囲んでください。"
+                               "このページでは氏名や「必ず隠す語」も見つけられないので、囲んだ所は自分で確かめてください")
             elif needs_ocr(layer_text):
                 img = render(page, ocr_dpi)
                 layer = chars

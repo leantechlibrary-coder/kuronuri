@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
+import traceback
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
@@ -31,23 +34,35 @@ def make_ocr_engine():
     return OcrEngine()
 
 
+class Loaded:
+    """読み込みの結果。成功したときだけ画面に入れる。"""
+
+    def __init__(self, src_name: Path, src_pdf: Path, analysis: Analysis):
+        self.src_name, self.src_pdf, self.analysis = src_name, src_pdf, analysis
+
+
 class Loader(QObject):
     progress = pyqtSignal(int, int)
-    done = pyqtSignal(object, str)  # (Analysis か None, エラーの文)
+    done = pyqtSignal(int, object, str)  # (読み込みの番号, Loaded か None, エラーの文)
 
-    def __init__(self, path: Path, doc_type_id, case_id, must_hide, ocr_engine):
+    def __init__(self, token: int, path: Path, work_dir: Path, doc_type_id, case_id, must_hide, ocr_engine):
         super().__init__()
-        self.path, self.doc_type_id, self.case_id = path, doc_type_id, case_id
+        self.token, self.path, self.work_dir = token, path, work_dir
+        self.doc_type_id, self.case_id = doc_type_id, case_id
         self.must_hide, self.ocr_engine = must_hide, ocr_engine
 
     def run(self):
         try:
-            pdf = document.open_document(self.path, self.ocr_engine, lambda i, n: self.progress.emit(i, n))
-            self.done.emit(document.analyze(pdf, self.doc_type_id, self.case_id, self.must_hide), "")
+            # Wordの変換もこのスレッドで行う（画面を止めない）
+            pdf_path = word.to_pdf(self.path, self.work_dir) if word.is_word(self.path) else self.path
+            pdf = document.open_document(pdf_path, self.ocr_engine, lambda i, n: self.progress.emit(i, n))
+            analysis = document.analyze(pdf, self.doc_type_id, self.case_id, self.must_hide)
+            self.done.emit(self.token, Loaded(self.path, pdf_path, analysis), "")
         except (PdfError, word.WordError) as e:
-            self.done.emit(None, str(e))
-        except Exception:
-            self.done.emit(None, "読み込みの途中で問題が起きました。")
+            self.done.emit(self.token, None, str(e))
+        except Exception as e:
+            traceback.print_exc()
+            self.done.emit(self.token, None, f"読み込みの途中で問題が起きました（{type(e).__name__}）。")
 
 
 class MainWindow(QMainWindow):
@@ -64,6 +79,9 @@ class MainWindow(QMainWindow):
         self.must_hide: list[str] = []
         self._doc = None  # 表示用に開いたPDF
         self._thread = None
+        self._loader = None
+        self._load_token = 0
+        self._work_dir: Path | None = None  # Wordから変換したPDFを置く一時フォルダ
 
         self.view = PageView()
         self.view.changed.connect(self._update_status)
@@ -101,7 +119,8 @@ class MainWindow(QMainWindow):
         self.doc_box.setToolTip("書類の種類。変えると自動の白抜きを選び直します")
         self.doc_box.activated.connect(lambda _i: self.reselect())
         tb.addWidget(self.doc_box)
-        tb.addAction(QAction("自動で選び直す", self, triggered=self.reselect))
+        self.act_reselect = QAction("自動で選び直す", self, triggered=self.reselect)
+        tb.addAction(self.act_reselect)
         tb.addSeparator()
         group = QActionGroup(self)
         self.act_keep = QAction("白抜きを描く", self, checkable=True, checked=True,
@@ -114,7 +133,8 @@ class MainWindow(QMainWindow):
         tb.addAction(QAction("◀ 前", self, shortcut="PgUp", triggered=lambda: self.go(self.page - 1)))
         tb.addAction(QAction("次 ▶", self, shortcut="PgDown", triggered=lambda: self.go(self.page + 1)))
         tb.addSeparator()
-        tb.addAction(QAction("必ず隠す語…", self, triggered=self.edit_must_hide))
+        self.act_must_hide = QAction("必ず隠す語…", self, triggered=self.edit_must_hide)
+        tb.addAction(self.act_must_hide)
         self.act_export = QAction("書き出す…", self, shortcut="Ctrl+S", triggered=self.choose_export)
         tb.addAction(self.act_export)
 
@@ -130,40 +150,79 @@ class MainWindow(QMainWindow):
             self.load(Path(path))
 
     def load(self, path: Path):
-        path = Path(path)
-        try:
-            pdf_path = word.to_pdf(path) if word.is_word(path) else path
-        except word.WordError as e:
-            QMessageBox.warning(self, APP_TITLE, str(e))
-            return
-        self.src_name, self.src_pdf = path, pdf_path
-        self._run_loader(Loader(pdf_path, self.doc_box.currentData(), self.case_box.currentData(),
-                                self.must_hide, self.ocr_engine))
+        if self._thread is not None:
+            return  # 読み込み中は次を受け付けない
+        self._load_token += 1
+        work_dir = Path(tempfile.mkdtemp(prefix="kuronuri-work-"))
+        self._run_loader(Loader(self._load_token, Path(path), work_dir, self.doc_box.currentData(),
+                                self.case_box.currentData(), list(self.must_hide), self.ocr_engine), work_dir)
 
-    def _run_loader(self, loader: Loader):
+    def _set_busy(self, busy: bool):
+        for w in (self.act_open, self.act_export, self.act_reselect, self.act_must_hide,
+                  self.doc_box, self.case_box):
+            w.setEnabled(not busy)
+
+    def _run_loader(self, loader: Loader, work_dir: Path):
         dlg = QProgressDialog("読み込んでいます…", None, 0, 0, self)
         dlg.setWindowTitle(APP_TITLE)
+        dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumDuration(300)
         loader.progress.connect(lambda i, n: (dlg.setMaximum(n), dlg.setValue(i),
                                               dlg.setLabelText(f"{n}ページ中{i + 1}ページ目を読んでいます")))
-        loader.done.connect(lambda a, err: (dlg.close(), self._loaded(a, err)))
         thread = QThread(self)
         loader.moveToThread(thread)
         thread.started.connect(loader.run)
         loader.done.connect(thread.quit, Qt.ConnectionType.DirectConnection)
+        thread.finished.connect(dlg.close)
+        loader.done.connect(lambda token, res, err: self._loaded(token, res, err, work_dir))
+        thread.finished.connect(self._thread_done)
         self._thread, self._loader = thread, loader
+        self._set_busy(True)
         thread.start()
 
-    def _loaded(self, analysis: Analysis | None, err: str):
-        if analysis is None:
-            QMessageBox.warning(self, APP_TITLE, err or "読み込めませんでした。")
+    def _thread_done(self):
+        if self._thread is not None:
+            self._thread.deleteLater()
+        self._thread = self._loader = None
+        self._set_busy(False)
+
+    def _loaded(self, token: int, res: Loaded | None, err: str, work_dir: Path):
+        if token != self._load_token or res is None:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            if token == self._load_token:
+                QMessageBox.warning(self, APP_TITLE, err or "読み込めませんでした。")
             return
+        try:
+            doc = open_pdf(res.src_pdf)
+        except PdfError as e:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            QMessageBox.warning(self, APP_TITLE, str(e))
+            return
+        # ここで初めて新しいファイルに切り替える（失敗したときは前のファイルのまま）
         if self._doc is not None:
             self._doc.close()
-        self.analysis = analysis
-        self._doc = open_pdf(self.src_pdf)
+        self._clean_work_dir()
+        self._doc, self._work_dir = doc, work_dir
+        self.src_name, self.src_pdf, self.analysis = res.src_name, res.src_pdf, res.analysis
         self.setWindowTitle(f"{APP_TITLE} - {self.src_name.name}")
+        if self.ocr_engine is None and any(p.source == "none" for p in res.analysis.pdf.pages):
+            QMessageBox.information(self, APP_TITLE, "文字の層がないページがありますが、OCRが入っていないので、"
+                                    "そのページは自動で選べません。見せる所を手で囲んでください。")
         self.go(0)
+
+    def _clean_work_dir(self):
+        if self._work_dir is not None:
+            shutil.rmtree(self._work_dir, ignore_errors=True)
+            self._work_dir = None
+
+    def closeEvent(self, e):
+        if self._thread is not None:
+            self._thread.wait()  # 読み込みの途中で閉じても落ちないようにする
+        if self._doc is not None:
+            self._doc.close()
+            self._doc = None
+        self._clean_work_dir()  # Wordから変換したPDF（黒塗り前）を残さない
+        super().closeEvent(e)
 
     # --- 表示 ---
 
@@ -225,6 +284,8 @@ class MainWindow(QMainWindow):
             self.export_to(Path(path))
 
     def export_to(self, dest: Path, quiet: bool = False) -> bool:
+        if not self.analysis or self._thread is not None:
+            return False
         if dest.suffix.lower() != ".pdf":
             dest = dest.with_suffix(".pdf")
         if self.src_name and dest.resolve() == self.src_name.resolve():
