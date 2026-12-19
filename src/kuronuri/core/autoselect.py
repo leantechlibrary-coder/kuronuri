@@ -34,6 +34,8 @@ RE_DATE = re.compile(
 RE_AMOUNT = re.compile(
     r"[¥￥]\s*\d|\d[\d,]*\s*(?:円|万円|千円)|金[\d,一二三四五六七八九十百千万億壱弐参拾〇]+円|[一二三四五六七八九十百千万億壱弐参拾]+円"
 )
+# 金額の部分全体（「金300万円」「¥418,440」「41万8440円」）。番号の有無を見るときに取り除く
+RE_AMOUNT_SPAN = re.compile(r"[¥￥]\s*[\d,]+|金?[\d,]+(?:万[\d,]*)?(?:円|万円|千円)")
 RE_CLAUSE = re.compile(r"^(?:第\d+条|第[" + _KANJI_NUM + r"]+条|\(\d+\)|（\d+）|\d+[.．、)]|[①-⑳]|[" + _KANJI_NUM + r"]+[、.．])")
 RE_KANA = re.compile(r"[ぁ-ゖ]")
 TITLE_TAIL = re.compile(r"(?:書|証|証書|契約|通知|明細|証明|目録|覚書|合意書|請書|報告)$")
@@ -55,7 +57,14 @@ RE_EXHIBIT = re.compile(r"[甲乙丙丁][A-ZＡ-Ｚ]?第\s*[\d" + _KANJI_NUM + r
 RE_ROLE_IN_SENTENCE = re.compile(
     r"^(?:" + "|".join(sorted(PARTY_ROLES, key=len, reverse=True)) + r")(?:は|が|に|の|を|と|及び|並びに|から|より|へ)")
 # 生年月日らしい欄（この行の日付は残さない）
-RE_BIRTH = re.compile(r"生年月日|誕生|生まれ|\d日生|[元\d" + _KANJI_NUM + r"]日\s*生|年齢|満\d+歳|\d+歳")
+RE_BIRTH = re.compile(r"生年月日|誕生|生まれ|出生|\d日生|[元\d" + _KANJI_NUM + r"]日\s*生|年齢|年令|満\d+歳|\d+歳")
+# 文の中に出てきても欄として黒のままにする語（身分証の番号・金融機関の名前は、文の中の黒塗りで拾い切れないため）
+RE_KEEP_FIELD_IN_SENTENCE = re.compile(
+    r"免許証|保険証|マイナンバー|個人番号|旅券|パスポート|在留カード|住民票コード|基礎年金番号|本籍|"
+    r"銀行|信用金庫|信用組合|農協|労働金庫|ゆうちょ|支店|出張所")
+# 欄の行の中で残してよい日付の見出し（すぐ前にこれがあるときだけ残す。生年月日は見出しがなくても多いため）
+RE_DATE_LABEL = re.compile(
+    r"(?:確認日|交付日|交付|発行日|作成日|契約日|締結日|届出日|受付日|申込日|日付|有効期限|期限|記入日)[:：]?$")
 SENTENCE_MIN_KANA = 6
 
 BODY_MIN_CHARS = 12
@@ -67,6 +76,13 @@ LABEL_MAX_CHARS = 10
 class Pick:
     line: Line
     reason: str
+
+
+def _digits_outside_dates_and_amounts(n: str) -> bool:
+    """日付・金額・条項番号を除いても、4桁以上の数字が残るか（番号らしいものがあるか）。"""
+    rest = RE_DATE.sub("", n)
+    rest = RE_AMOUNT_SPAN.sub("", rest)
+    return bool(re.search(r"\d{4,}", rest))
 
 
 def is_sentence(n: str) -> bool:
@@ -83,7 +99,8 @@ def is_personal_field(line: Line) -> bool:
     m = RE_PERSONAL_FIELD.search(n)
     if m:
         # 欄の語で始まる行や、生年月日の行は欄。文の途中に欄の語が出てくるだけなら本文
-        if m.start() == 0 or RE_BIRTH.search(n) or not is_sentence(n):
+        if (m.start() == 0 or RE_BIRTH.search(n) or not is_sentence(n)
+                or RE_KEEP_FIELD_IN_SENTENCE.search(n) or _digits_outside_dates_and_amounts(n)):
             return True
     # 当事者欄・署名欄（「借主　山田太郎」のような短い行）。文になっている行は本文として扱う
     if RE_PARTY_HEAD.search(n) and len(n) <= 30 and "。" not in n:
@@ -159,13 +176,19 @@ def _norm_map(line: Line, page: PageText) -> tuple[str, list[Rect]]:
 
 
 def field_date_rects(line: Line, page: PageText) -> list[Rect]:
-    """欄の行（白く残さない行）の中の日付だけの四角。生年月日らしい行は何も返さない。"""
+    """欄の行（白く残さない行）の中で、「確認日」「交付日」などの見出しのすぐ後ろの日付だけの四角。
+
+    見出しのない日付は残さない（当事者欄の名前の横の日付は、生年月日のことが多いため）。
+    生年月日らしい語のある行は何も返さない。
+    """
     n, char_boxes = _norm_map(line, page)
     if RE_BIRTH.search(n) or not char_boxes:
         return []
     out: list[Rect] = []
     for m in RE_DATE.finditer(n):
         if m.end() < len(n) and n[m.end()] == "生":
+            continue
+        if not RE_DATE_LABEL.search(n[max(0, m.start() - 8):m.start()]):
             continue
         r = union_all(char_boxes[m.start():m.end()])
         h = max(r[3] - r[1], 1.0)
