@@ -185,3 +185,23 @@ def test_missing_name_dictionary_stops_instead_of_skipping(monkeypatch, tmp_path
     det.use_candidates = False  # 推定を使わない形でも、辞書がなければ止まる
     with pytest.raises(detect.DictionaryError):
         redact.find_blacks_doc(pdf.pages, det)
+
+
+@pytest.mark.parametrize("body, shop", [
+    ("鷺沼は、期限を過ぎても支払をしていない。", "鷺沼"),
+    ("乙の営む「居酒屋さぎぬま」の売上から支払う。", "居酒屋さぎぬま"),
+    ("乙の営むさぎぬま酒店の売上から支払う。", "さぎぬま酒店"),
+    ("乙の営むスナックさぎぬまの売上から支払う。", "スナックさぎぬま"),
+])
+def test_party_name_before_honorific_gives_surname(tmp_path, body, shop):
+    pages = [[(40, 100, body, 11)], [(60, 100, "被通知人　鷺沼康平　殿", 11)]]
+    pdf = document.open_document(make_pdf(tmp_path / "a.pdf", pages))
+    plan = document.analyze(pdf).plans[0]
+    assert _blacked(plan, _line(pdf, shop), shop)
+
+
+def test_year_month_without_day_is_not_a_number(tmp_path):
+    text = "乙は、甲に対し、2024年4月から2026年9月まで、甲の指定する口座に振り込む方法により支払う。"
+    pdf = document.open_document(make_pdf(tmp_path / "a.pdf", [[(30, 100, text, 9)]]))
+    plan = document.analyze(pdf).plans[0]
+    assert _kept(plan, _line(pdf, "2024年4月"))

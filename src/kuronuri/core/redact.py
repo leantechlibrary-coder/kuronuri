@@ -17,6 +17,8 @@ _KANJI = r"一-鿿々〆ヶ"
 _WORD_CH = "[" + _KANJI + r"ァ-ヺー]"
 # 屋号の頭に付く業種の語の終わりの字（居酒屋・食堂・商店・酒場など）
 _SHOP_MARK = "屋店亭堂庵館舎房園処場荘"
+# 屋号の頭に付くカタカナの業種の語
+_SHOP_PREFIX_KANA = ("スナック", "カフェ", "バー", "サロン", "クリニック", "ベーカリー", "ショップ", "ストア")
 # 肩書き・役割のすぐ後ろの名前（「担当の柚木まで」「店長田中に」）
 _ROLES = ("担当者", "担当", "窓口", "店長", "社長", "代表者", "代表", "部長", "課長", "係長", "主任", "所長",
           "院長", "会長", "専務", "常務", "支配人", "工場長", "支店長", "営業")
@@ -28,7 +30,7 @@ _PARTY_ROLES = ("貸主", "借主", "売主", "買主", "賃貸人", "賃借人"
                 "譲受人", "連帯保証人", "保証人", "債権者", "債務者", "原告", "被告", "申立人", "相手方", "代表者",
                 "代表取締役", "代表", "差出人", "受取人", "被通知人", "通知人", "氏名", "名義人", "確認者", "担当者", "担当")
 RE_PARTY_NAME = re.compile(
-    "(?:" + "|".join(sorted(_PARTY_ROLES, key=len, reverse=True)) + r")\s*[:：]?\s*([" + _KANJI + r"]{1,4}[ 　]?[" + _KANJI + r"]{1,4})"
+    "(?:" + "|".join(sorted(_PARTY_ROLES, key=len, reverse=True)) + r")\s*[:：]?\s*([" + _KANJI + r"]{1,4}(?:[ 　]?(?!殿|様|宛|御中)[" + _KANJI + r"]{1,4})?)"
     r"(?=殿|様|宛|御中|\s|$|㊞|\(印\)|（印）)")
 MIN_SURNAME = 2  # これより短い氏（漢字1字）は、ほかの所まで探すと普通の語に当たりすぎる
 MIN_READING = 3  # 氏の読み（かな）はこの字数から探す
@@ -130,19 +132,25 @@ def surnames_of(hits: list[Hit], texts: list[str] = (), tok=None) -> set[str]:
 def _grow(text: str, a: int, b: int) -> tuple[int, int, bool]:
     """氏の当たりを屋号の形まで広げる。
 
-    - 後ろに続く漢字・カタカナ（汐見＋酒販、鷺沼＋里美）
-    - 前に業種の語があればそこまで（居酒屋＋さぎぬま）
+    - 後ろに続く漢字・カタカナ（汐見＋酒販、鷺沼＋里美）。業種の字で終われば屋号（さぎぬま酒店）
+    - 前に業種の語があればそこまで（居酒屋＋さぎぬま、スナック＋さぎぬま。行の変わり目をはさんでもよい）
     - 「」の中なら、かぎかっこの中全体（飲食店「居酒屋さぎぬま」）
     3つ目の値は、業種の語やかぎかっこまで広げたか（屋号とみたか）。
     """
     n = len(text)
     shop = False
+    b0 = b
     while b < n and b - a < 16 and re.match(_WORD_CH, text[b]):
         b += 1
-    j = a
-    while j > 0 and a - j < 6 and re.match(_WORD_CH, text[j - 1]):
+    if b > b0 and text[b - 1] in _SHOP_MARK:
+        shop = True
+    k = a
+    while k > 0 and a - k < 3 and text[k - 1].isspace():
+        k -= 1
+    j = k
+    while j > 0 and k - j < 6 and re.match(_WORD_CH, text[j - 1]):
         j -= 1
-    if j < a and text[a - 1] in _SHOP_MARK:
+    if j < k and (text[k - 1] in _SHOP_MARK or text[j:k].endswith(_SHOP_PREFIX_KANA)):
         a, shop = j, True
     lo = text.rfind("「", max(0, a - 20), a)
     if lo >= 0 and "」" not in text[lo:a]:
@@ -161,7 +169,7 @@ def _kana_ok(text: str, a: int, b: int, w: str, shop: bool) -> bool:
     if re.fullmatch("[ぁ-ゖ]+", w):
         return shop or bool(re.match(r"\s*(?:さん|様|さま|氏|ちゃん|くん)", text[b:]))
     if re.fullmatch("[ァ-ヺー]+", w):
-        return not (a > 0 and re.match("[ァ-ヺー]", text[a - 1]))
+        return shop or not (a > 0 and re.match("[ァ-ヺー]", text[a - 1]))
     return True
 
 

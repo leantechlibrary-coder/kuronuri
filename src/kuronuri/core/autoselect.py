@@ -81,6 +81,7 @@ class Pick:
 def _digits_outside_dates_and_amounts(n: str) -> bool:
     """日付・金額・条項番号を除いても、4桁以上の数字が残るか（番号らしいものがあるか）。"""
     rest = RE_DATE.sub("", n)
+    rest = re.sub(r"\d{4}\s*年(?:\s*\d{1,2}\s*月|度)?", "", rest)  # 日のない年月・年度（2024年4月から）
     rest = RE_AMOUNT_SPAN.sub("", rest)
     return bool(re.search(r"\d{4,}", rest))
 
