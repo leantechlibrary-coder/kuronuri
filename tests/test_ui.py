@@ -47,6 +47,25 @@ def test_doc_type_can_be_chosen(qtbot, loan_pdf):
     assert win.analysis.doc_type.id == "chintai_keiyaku"
 
 
+def test_reselect_uses_body_to_tell_family_register_from_land_register(qtbot, tmp_path):
+    # 戸籍も登記も表題は「全部事項証明書」。選び直しでも1ページ目の項目の当たりで戸籍のままになる
+    from conftest import make_pdf
+
+    pdf = make_pdf(tmp_path / "k.pdf", [[
+        (200, 70, "全部事項証明書", 20),
+        (60, 140, "戸籍事項　戸籍編製　【編製日】令和2年4月1日", 11),
+        (60, 170, "婚姻　【婚姻日】令和2年4月1日", 11),
+        (60, 200, "【続柄】長男", 11),
+    ]])
+    win = MainWindow(use_ocr=False)
+    qtbot.addWidget(win)
+    win.load(pdf)
+    qtbot.waitUntil(lambda: win.analysis is not None and win._thread is None, timeout=10000)
+    assert win.analysis.doc_type.id == "koseki"
+    win.reselect()
+    assert win.analysis.doc_type.id == "koseki"
+
+
 def test_failed_load_keeps_previous_file(qtbot, loan_pdf, tmp_path, monkeypatch):
     from kuronuri.ui import main_window
 

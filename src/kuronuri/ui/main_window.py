@@ -269,8 +269,10 @@ class MainWindow(QMainWindow):
         if not a:
             return
         doc_id = self.doc_box.currentData()
+        # 初回の判定（document.analyze）と同じく1ページ目の文字も渡す。表題が同じ書類（戸籍と登記など）は項目の当たりで分けるため
         doc_type = self.catalog.doc(doc_id) if doc_id else doctypes.classify(
-            document.head_text(a.pdf), self.catalog, self.case_box.currentData())
+            document.head_text(a.pdf), self.catalog, self.case_box.currentData(),
+            document.first_page_text(a.pdf))
         a.doc_type = doc_type
         a.plans = document.auto_plan(a.pdf, doc_type, self.must_hide, plans=a.plans)
         self.go(self.page)

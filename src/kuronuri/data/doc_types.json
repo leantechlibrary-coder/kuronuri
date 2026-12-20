@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-18",
+  "updated": "2026-12-20",
   "about": "事件類型ごとによく出る書類と、その書類に必ず書かれる項目。kuronuri の自動の白抜きが読む。keywords は正規表現（NFKCで全角半角をそろえた行に当てる）。読みやすい版は docs/doc_types.md。",
   "case_types": [
     {
@@ -35,7 +35,7 @@
       "id": "chintai_akewatashi",
       "name": "賃貸借契約の終了に基づく不動産明渡請求（賃料・敷金・原状回復を含む）",
       "book": "紛争類型別の要件事実 第5章（賃貸借契約の終了に基づく不動産明渡請求）",
-      "documents": ["chintai_keiyaku", "hosho_keiyaku", "naiyo_shomei_saikoku", "naiyo_shomei_kaijo", "toki_jiko", "hyoka_shomei", "ryoshusho"],
+      "documents": ["chintai_keiyaku", "hosho_keiyaku", "naiyo_shomei_saikoku", "naiyo_shomei_kaijo", "toki_jiko", "hyoka_shomei", "ryoshusho", "haitatsu_shomei", "tsucho_furikomi"],
       "sources": ["courts_tatemono", "courts_list", "mf_chintai", "mf_hosho", "watch_kaijo"]
     },
     {
@@ -58,6 +58,34 @@
       "book": "裁判所の訴状書式にある類型（本の章立てにあるかは未確認）",
       "documents": ["ukeoi_keiyaku", "mitsumori", "chumonsho_ukesho", "seikyusho", "naiyo_shomei_saikoku"],
       "sources": ["courts_ukeoi", "courts_list", "mlit_19jo", "mlit_chumonsho"]
+    },
+    {
+      "id": "kotsujiko",
+      "name": "交通事故に基づく損害賠償請求（人損・物損）",
+      "book": "街弁でよく扱う類型（『紛争類型別の要件事実』の章立てにはない）",
+      "documents": ["jiko_shomei", "jiko_jokyo", "shindansho", "shinryo_meisai", "kyugyo_songai", "shuri_mitsumori", "ryoshusho"],
+      "sources": ["mlit_jibaiseki", "jsdc_jiko", "courts_kushiro_jinson", "courts_kushiro_busson"]
+    },
+    {
+      "id": "rikon_konpi",
+      "name": "離婚・婚姻費用・養育費",
+      "book": "街弁でよく扱う類型（『紛争類型別の要件事実』の章立てにはない）",
+      "documents": ["koseki", "gensen", "kazei", "kakutei", "kyuyo_meisai", "tsucho_furikomi"],
+      "sources": ["courts_rikon", "courts_konpi", "courts_konpi_osaka"]
+    },
+    {
+      "id": "isan_bunkatsu",
+      "name": "相続・遺産分割",
+      "book": "街弁でよく扱う類型（『紛争類型別の要件事実』の章立てにはない）",
+      "documents": ["koseki", "igonsho", "zandaka", "toki_jiko", "hyoka_shomei", "tsucho_furikomi"],
+      "sources": ["courts_isan_hiroshima", "moj_tokyo_igon"]
+    },
+    {
+      "id": "rodo",
+      "name": "労働（未払賃金・残業代・解雇）",
+      "book": "街弁でよく扱う類型（『紛争類型別の要件事実』の章立てにはない）",
+      "documents": ["rodo_joken", "kyuyo_meisai", "time_card", "shugyo_kisoku", "chingin_daicho", "kaiko_tsuchi", "kaiko_riyu"],
+      "sources": ["courts_roudou_tokyo", "courts_chingin", "shiga_joken"]
     }
   ],
   "doc_types": [
@@ -296,6 +324,268 @@
         {"label": "摘要", "keywords": ["摘要", "内容", "振込"]}
       ],
       "sources": []
+    },
+    {
+      "id": "jiko_shomei",
+      "name": "交通事故証明書",
+      "title_keywords": ["交通事故証明"],
+      "items": [
+        {"label": "発生日時", "keywords": ["発生日時", "発生年月日"]},
+        {"label": "発生場所", "keywords": ["発生場所"]},
+        {"label": "事故類型", "keywords": ["事故類型", "人対車両", "車両相互", "車両単独", "追突", "正面衝突", "出会い頭", "接触"]},
+        {"label": "人身事故・物件事故の別", "keywords": ["人身事故", "物件事故"]},
+        {"label": "車種", "keywords": ["車種"]},
+        {"label": "自賠責保険", "keywords": ["自賠責"]}
+      ],
+      "sources": ["jsdc_jiko", "kyoto_jiko", "sompo_jiko"]
+    },
+    {
+      "id": "jiko_jokyo",
+      "name": "事故発生状況報告書",
+      "title_keywords": ["事故発生状況報告", "事故状況説明", "事故状況報告"],
+      "items": [
+        {"label": "発生日時・場所", "keywords": ["発生日時", "発生場所", "日時", "場所"]},
+        {"label": "事故現場の状況図", "keywords": ["現場", "状況図", "説明図"]},
+        {"label": "事故状況の説明（発見・危険・ハンドル・ブレーキ・衝突・停止）", "keywords": ["発見", "危険", "ハンドル", "ブレーキ", "衝突", "停止"]}
+      ],
+      "sources": ["mlit_jibaiseki", "courts_kushiro_jinson", "courts_kushiro_busson"]
+    },
+    {
+      "id": "shindansho",
+      "name": "診断書（後遺障害診断書・死亡診断書を含む）",
+      "title_keywords": ["診断書", "死体検案書", "後遺障害診断"],
+      "items": [
+        {"label": "傷病名", "keywords": ["傷病名", "病名", "診断名"]},
+        {"label": "受傷日・初診日", "keywords": ["受傷", "初診"]},
+        {"label": "治療期間（入院・通院・実日数）", "keywords": ["入院", "通院", "実日数", "治療期間"]},
+        {"label": "治療の状況（治癒・継続・中止・転医）", "keywords": ["治癒", "継続", "中止", "転医"]},
+        {"label": "症状の経過・所見", "keywords": ["経過", "所見", "症状"]},
+        {"label": "後遺障害の見込み", "keywords": ["後遺障害", "症状固定"]},
+        {"label": "作成日", "keywords": ["作成", "診断日"]}
+      ],
+      "sources": ["sonpo_shindan", "mlit_jibaiseki"]
+    },
+    {
+      "id": "shinryo_meisai",
+      "name": "診療報酬明細書",
+      "title_keywords": ["診療報酬明細"],
+      "items": [
+        {"label": "診療の期間", "keywords": ["診療期間", "診療年月", "年月分"]},
+        {"label": "傷病名・受傷日", "keywords": ["傷病名", "受傷"]},
+        {"label": "診療実日数", "keywords": ["実日数", "入院", "外来", "通院"]},
+        {"label": "診療行為ごとの点数・金額", "keywords": ["診察", "投薬", "注射", "処置", "検査", "画像診断", "手術", "麻酔", "食事", "点数"]},
+        {"label": "合計金額", "keywords": ["合計", "小計", "金額"]}
+      ],
+      "sources": ["sonpo_shinryo", "mlit_jibaiseki"]
+    },
+    {
+      "id": "kyugyo_songai",
+      "name": "休業損害証明書",
+      "title_keywords": ["休業損害証明"],
+      "items": [
+        {"label": "休業期間", "keywords": ["休業期間", "休んだ期間"]},
+        {"label": "休業日数の内訳（欠勤・有給・遅刻・早退）", "keywords": ["欠勤", "有給", "遅刻", "早退", "半日"]},
+        {"label": "事故前3か月の給与", "keywords": ["事故前", "3[かヶケカ]?月", "支給額", "支給金額"]},
+        {"label": "休業中の給与の支給", "keywords": ["支給", "減額", "全額"]},
+        {"label": "労災・傷病手当の受給", "keywords": ["休業補償", "傷病手当", "労災"]}
+      ],
+      "sources": ["daylight_kyugyo", "mlit_jibaiseki"]
+    },
+    {
+      "id": "shuri_mitsumori",
+      "name": "修理見積書（車両）",
+      "title_keywords": ["修理見積", "見積書", "御見積", "お見積"],
+      "items": [
+        {"label": "車名・車種", "keywords": ["車名", "車種"]},
+        {"label": "修理の内容（部品・工賃）", "keywords": ["部品", "工賃", "板金", "脱着"]},
+        {"label": "合計金額", "keywords": ["合計", "小計", "消費税"]},
+        {"label": "見積日", "keywords": ["見積日", "見積年月日"]}
+      ],
+      "sources": ["courts_kushiro_busson"]
+    },
+    {
+      "id": "koseki",
+      "name": "戸籍謄本・除籍謄本・改製原戸籍（全部事項証明書）",
+      "title_keywords": ["戸籍全部事項証明", "除籍全部事項証明", "改製原戸籍", "戸籍謄本", "戸籍抄本", "除籍謄本", "除籍抄本", "全部事項証明", "個人事項証明"],
+      "items": [
+        {"label": "戸籍事項（編製・改製・転籍）", "keywords": ["戸籍事項", "編製", "改製", "転籍"]},
+        {"label": "婚姻の日", "keywords": ["婚姻日"]},
+        {"label": "離婚の日", "keywords": ["離婚日"]},
+        {"label": "子の続柄", "keywords": ["続柄", "長男", "長女", "二男", "次男", "二女", "次女"]},
+        {"label": "死亡の日", "keywords": ["死亡日"]},
+        {"label": "発行日", "keywords": ["発行日"]}
+      ],
+      "sources": ["chiba_koseki", "courts_rikon", "courts_isan_hiroshima"]
+    },
+    {
+      "id": "gensen",
+      "name": "源泉徴収票",
+      "title_keywords": ["源泉徴収票"],
+      "items": [
+        {"label": "年分", "keywords": ["年分"]},
+        {"label": "種別", "keywords": ["種別", "給料", "賞与"]},
+        {"label": "支払金額", "keywords": ["支払金額"]},
+        {"label": "給与所得控除後の金額", "keywords": ["控除後"]},
+        {"label": "所得控除の額の合計額", "keywords": ["所得控除"]},
+        {"label": "源泉徴収税額", "keywords": ["源泉徴収税額"]},
+        {"label": "社会保険料等の金額", "keywords": ["社会保険料"]},
+        {"label": "扶養親族の数", "keywords": ["扶養親族の数", "控除対象扶養"]},
+        {"label": "中途の就職・退職", "keywords": ["中途就", "就職", "退職"]}
+      ],
+      "sources": ["nta_gensen", "courts_konpi"]
+    },
+    {
+      "id": "kazei",
+      "name": "課税証明書・所得証明書",
+      "title_keywords": ["課税証明", "所得証明", "非課税証明"],
+      "items": [
+        {"label": "年度", "keywords": ["年度"]},
+        {"label": "所得金額・収入金額", "keywords": ["所得金額", "収入金額", "給与収入", "総所得"]},
+        {"label": "所得控除額", "keywords": ["所得控除", "控除額"]},
+        {"label": "税額", "keywords": ["税額", "市民税", "県民税", "住民税", "区民税", "都民税"]}
+      ],
+      "sources": ["hiroshima_shotoku", "courts_konpi"]
+    },
+    {
+      "id": "kakutei",
+      "name": "確定申告書（控え）",
+      "title_keywords": ["確定申告書", "申告書B", "申告書第一表"],
+      "items": [
+        {"label": "年分", "keywords": ["年分"]},
+        {"label": "収入金額", "keywords": ["収入金額"]},
+        {"label": "所得金額", "keywords": ["所得金額"]},
+        {"label": "所得から差し引かれる金額", "keywords": ["所得から差し引かれる", "所得控除"]},
+        {"label": "税額", "keywords": ["税額", "納める税金", "還付"]}
+      ],
+      "sources": ["courts_konpi"]
+    },
+    {
+      "id": "kyuyo_meisai",
+      "name": "給与明細",
+      "title_keywords": ["給与明細", "給料明細", "支給明細", "賞与明細", "給与支払明細"],
+      "items": [
+        {"label": "支給年月", "keywords": ["支給日", "月分"]},
+        {"label": "勤怠（出勤日数・労働時間・時間外）", "keywords": ["出勤日数", "労働時間", "残業", "時間外", "深夜", "休日", "有給", "勤怠"]},
+        {"label": "支給（基本給・手当・総支給額）", "keywords": ["基本給", "手当", "総支給"]},
+        {"label": "控除（社会保険料・税金）", "keywords": ["健康保険", "厚生年金", "雇用保険", "所得税", "住民税", "控除"]},
+        {"label": "差引支給額", "keywords": ["差引支給", "手取"]}
+      ],
+      "sources": ["mf_kyuyo", "courts_konpi", "courts_chingin"]
+    },
+    {
+      "id": "igonsho",
+      "name": "遺言書（自筆証書・公正証書）",
+      "title_keywords": ["遺言書", "遺言公正証書", "公正証書遺言"],
+      "items": [
+        {"label": "作成日付", "keywords": ["作成", "年月日"]},
+        {"label": "誰に何を与えるか", "keywords": ["相続させる", "遺贈する", "取得させる", "遺贈", "相続"]},
+        {"label": "財産目録", "keywords": ["財産目録", "不動産", "預金", "貯金", "所在", "地番"]},
+        {"label": "遺言執行者", "keywords": ["遺言執行者"]},
+        {"label": "訂正の付記", "keywords": ["訂正", "加入", "削除"]},
+        {"label": "付言事項", "keywords": ["付言"]}
+      ],
+      "sources": ["moj_tokyo_igon", "courts_isan_hiroshima"]
+    },
+    {
+      "id": "zandaka",
+      "name": "残高証明書",
+      "title_keywords": ["残高証明"],
+      "items": [
+        {"label": "基準日", "keywords": ["現在", "基準日"]},
+        {"label": "預金の種類", "keywords": ["種類", "科目", "預金種目"]},
+        {"label": "残高", "keywords": ["残高", "合計"]},
+        {"label": "既経過利息", "keywords": ["経過利息", "利息"]},
+        {"label": "発行日", "keywords": ["発行"]}
+      ],
+      "sources": ["mizuho_zandaka", "courts_isan_hiroshima"]
+    },
+    {
+      "id": "rodo_joken",
+      "name": "雇用契約書・労働条件通知書",
+      "title_keywords": ["労働条件通知", "雇用契約", "労働契約", "雇入通知", "雇用条件"],
+      "items": [
+        {"label": "契約期間・更新", "keywords": ["契約期間", "期間の定め", "更新"]},
+        {"label": "就業の場所", "keywords": ["就業の場所", "勤務地", "勤務場所"]},
+        {"label": "従事する業務", "keywords": ["業務の内容", "従事すべき業務", "職種"]},
+        {"label": "始業・終業時刻と休憩", "keywords": ["始業", "終業", "休憩"]},
+        {"label": "所定時間外労働の有無", "keywords": ["所定時間外", "時間外労働", "残業"]},
+        {"label": "労働時間制度（変形・フレックス・みなし・裁量）", "keywords": ["変形労働", "フレックス", "みなし", "裁量労働"]},
+        {"label": "休日・休暇", "keywords": ["休日", "休暇", "年次有給"]},
+        {"label": "賃金（基本給・手当・割増賃金率・締切日・支払日）", "keywords": ["基本賃金", "基本給", "手当", "割増賃金", "締切日", "支払日", "月給", "時給", "日給"]},
+        {"label": "昇給・賞与・退職金", "keywords": ["昇給", "賞与", "退職金"]},
+        {"label": "退職に関する事項（定年・解雇の事由）", "keywords": ["定年", "退職", "解雇"]},
+        {"label": "雇入日・作成日", "keywords": ["雇入", "作成", "交付"]}
+      ],
+      "sources": ["shiga_joken", "courts_chingin"]
+    },
+    {
+      "id": "time_card",
+      "name": "タイムカード・出勤簿",
+      "title_keywords": ["タイムカード", "出勤簿", "勤務表", "勤怠表", "出勤表", "勤務実績"],
+      "items": [
+        {"label": "対象の月", "keywords": ["年月", "月度", "月分"]},
+        {"label": "始業時刻", "keywords": ["出勤", "始業", "IN"]},
+        {"label": "終業時刻", "keywords": ["退勤", "終業", "OUT"]},
+        {"label": "休憩", "keywords": ["休憩", "外出", "戻り"]},
+        {"label": "打刻の時刻", "keywords": ["[0-9]{1,2}:[0-9]{2}"]},
+        {"label": "合計時間", "keywords": ["合計", "残業", "時間外", "深夜"]}
+      ],
+      "sources": ["mhlw_jikan", "courts_roudou_tokyo"]
+    },
+    {
+      "id": "shugyo_kisoku",
+      "name": "就業規則・賃金規程",
+      "title_keywords": ["就業規則", "賃金規程", "給与規程", "退職金規程", "賃金規則", "給与規則"],
+      "items": [
+        {"label": "始業・終業時刻・休憩", "keywords": ["始業", "終業", "休憩"]},
+        {"label": "休日・休暇", "keywords": ["休日", "休暇"]},
+        {"label": "賃金の決定・計算・支払の方法", "keywords": ["賃金", "給与", "割増", "計算"]},
+        {"label": "賃金の締切りと支払時期", "keywords": ["締切", "締め切", "支払日", "支払時期"]},
+        {"label": "昇給", "keywords": ["昇給"]},
+        {"label": "退職と解雇の事由", "keywords": ["退職", "解雇"]},
+        {"label": "表彰・制裁", "keywords": ["懲戒", "制裁", "表彰"]},
+        {"label": "退職手当", "keywords": ["退職金", "退職手当"]},
+        {"label": "施行日", "keywords": ["施行", "附則"]}
+      ],
+      "sources": ["mhlw_kisoku"]
+    },
+    {
+      "id": "chingin_daicho",
+      "name": "賃金台帳",
+      "title_keywords": ["賃金台帳"],
+      "items": [
+        {"label": "賃金計算期間", "keywords": ["計算期間", "賃金計算"]},
+        {"label": "労働日数", "keywords": ["労働日数"]},
+        {"label": "労働時間数", "keywords": ["労働時間"]},
+        {"label": "時間外・休日・深夜の労働時間数", "keywords": ["時間外", "休日労働", "深夜"]},
+        {"label": "賃金の種類ごとの額", "keywords": ["基本給", "手当", "賃金"]},
+        {"label": "控除の額", "keywords": ["控除"]}
+      ],
+      "sources": ["nagano_daicho"]
+    },
+    {
+      "id": "kaiko_tsuchi",
+      "name": "解雇通知書・解雇予告通知書",
+      "title_keywords": ["解雇通知", "解雇予告通知", "解雇予告", "懲戒解雇", "普通解雇"],
+      "items": [
+        {"label": "解雇の日", "keywords": ["解雇する", "付で", "付けで", "をもって"]},
+        {"label": "通知日", "keywords": ["通知", "予告"]},
+        {"label": "解雇の理由と就業規則の条項", "keywords": ["理由", "第[0-9]+条", "該当"]},
+        {"label": "解雇予告手当", "keywords": ["予告手当"]}
+      ],
+      "sources": ["mhlw_kaiko"]
+    },
+    {
+      "id": "kaiko_riyu",
+      "name": "解雇理由証明書・退職証明書",
+      "title_keywords": ["解雇理由証明", "解雇理由の証明", "退職証明"],
+      "items": [
+        {"label": "解雇の理由（就業規則の条項と該当する事実）", "keywords": ["理由", "第[0-9]+条", "該当", "事実"]},
+        {"label": "解雇の日", "keywords": ["解雇", "退職日", "退職の日"]},
+        {"label": "使用期間・業務の種類・地位・賃金（請求したときだけ）", "keywords": ["使用期間", "業務の種類", "地位", "賃金"]},
+        {"label": "作成日", "keywords": ["作成", "証明"]}
+      ],
+      "sources": ["mhlw_kaiko"]
     }
   ],
   "sources": {
@@ -315,6 +605,32 @@
     "freee_baibai": {"title": "freee「売買契約書とは」", "url": "https://www.freee.co.jp/kb/kb-contract/sales_contract/"},
     "mf_chintai": {"title": "マネーフォワード クラウド契約「賃貸借契約書とは」", "url": "https://biz.moneyforward.com/contract/basic/1439/"},
     "mf_hosho": {"title": "マネーフォワード クラウド契約「根保証契約とは」", "url": "https://biz.moneyforward.com/contract/basic/5356/"},
-    "mf_joto": {"title": "マネーフォワード クラウド契約「債権譲渡通知書とは」", "url": "https://biz.moneyforward.com/contract/basic/3195/"}
+    "mf_joto": {"title": "マネーフォワード クラウド契約「債権譲渡通知書とは」", "url": "https://biz.moneyforward.com/contract/basic/3195/"},
+    "mlit_jibaiseki": {"title": "国土交通省「自賠責保険の請求手続き」（必要書類の一覧）", "url": "https://www.mlit.go.jp/jidosha/jibaiseki/about/procedure/index.html"},
+    "jsdc_jiko": {"title": "自動車安全運転センター「交通事故に関する証明書」", "url": "https://www.jsdc.or.jp/certificate/tabid/112/Default.aspx"},
+    "kyoto_jiko": {"title": "京都府警察「交通事故証明書」", "url": "https://www.pref.kyoto.jp/fukei/kotu/koki_k_t/horei/jikoshomei.html"},
+    "sompo_jiko": {"title": "SOMPOダイレクト「交通事故証明書」", "url": "https://www.sompo-direct.co.jp/otona/oshiete/insurance/traffic-accident-certificate.html"},
+    "sonpo_shinryo": {"title": "日本損害保険協会「自賠責保険 診療費算定の手引き」（東京都医師会掲載）", "url": "https://www.tokyo.med.or.jp/wp-content/uploads/application/pdf/r4rousai_15.pdf"},
+    "sonpo_shindan": {"title": "日本損害保険協会「診断書様式作成にあたってのガイドライン」（傷害保険向け）", "url": "https://dkgubs12tyvz9.cloudfront.net/about/guideline/ev7otb0000000cjp-att/shindansho_guideline.pdf"},
+    "daylight_kyugyo": {"title": "デイライト法律事務所「休業損害証明書とは」", "url": "https://www.daylight-law.jp/accident/qa/qa390/"},
+    "courts_kushiro_jinson": {"title": "釧路地裁 交通事故（人損）調停申立書の書式", "url": "https://www.courts.go.jp/kushiro/vc-files/kushiro/2020/04_14_koutsujikojinson_syo.pdf"},
+    "courts_kushiro_busson": {"title": "釧路地裁 交通事故（物損）調停申立書の書式", "url": "https://www.courts.go.jp/kushiro/vc-files/kushiro/2020/04_13_koutsujikobusson_syo.pdf"},
+    "courts_rikon": {"title": "裁判所「夫婦関係調整調停（離婚）」", "url": "https://www.courts.go.jp/saiban/syurui/syurui_kazi/kazi_07_01/index.html"},
+    "courts_konpi": {"title": "裁判所「婚姻費用の分担請求調停」", "url": "https://www.courts.go.jp/saiban/syurui/syurui_kazi/kazi_07_03/index.html"},
+    "courts_konpi_osaka": {"title": "大阪家庭裁判所「婚姻費用の分担請求調停」", "url": "https://www.courts.go.jp/osaka/saiban/koninhiyou/index.html"},
+    "nta_gensen": {"title": "国税庁「給与所得の源泉徴収票」作成の手引き", "url": "https://www.nta.go.jp/publication/pamph/hotei/tebiki2026/PDF/02.pdf"},
+    "hiroshima_shotoku": {"title": "広島市「証明書の種類・記載内容（住民税）」", "url": "https://www.city.hiroshima.lg.jp/faq/zei/1002291/1028120/1028121/1006239.html"},
+    "chiba_koseki": {"title": "千葉市「戸籍の証明」", "url": "https://www.city.chiba.jp/shimin/shimin/kusei/kosekishomei.html"},
+    "mf_kyuyo": {"title": "マネーフォワード クラウド給与「給与明細」", "url": "https://biz.moneyforward.com/payroll/basic/111931/"},
+    "courts_isan_hiroshima": {"title": "広島家庭裁判所「遺産分割調停」", "url": "https://www.courts.go.jp/hiroshima/saiban/isanbunkatu/index.html"},
+    "moj_tokyo_igon": {"title": "東京法務局「遺言書を作成するときの注意点」", "url": "https://houmukyoku.moj.go.jp/tokyo/page000001_00632.html"},
+    "mizuho_zandaka": {"title": "みずほ銀行「残高証明書の発行（相続）」", "url": "https://www.mizuhobank.co.jp/retail/tetsuduki/inheritance/zandaka.html"},
+    "shiga_joken": {"title": "滋賀労働局「労働条件通知書（モデル様式）」", "url": "https://jsite.mhlw.go.jp/shiga-roudoukyoku/content/contents/002743240.pdf"},
+    "mhlw_jikan": {"title": "厚生労働省「労働時間の適正な把握のために使用者が講ずべき措置に関するガイドライン」", "url": "https://www.mhlw.go.jp/kinkyu/dl/151106-04.pdf"},
+    "mhlw_kisoku": {"title": "厚生労働省 スタートアップ労働条件「就業規則に記載する事項」", "url": "https://www.startup-roudou.mhlw.go.jp/qa/zigyonushi/syuugyoukisoku/q2.html"},
+    "nagano_daicho": {"title": "長野労働局「労働条件ハンドブック」（労働者名簿・賃金台帳）", "url": "https://jsite.mhlw.go.jp/nagano-roudoukyoku/content/contents/roudoujyouken_handbook202602-3.pdf"},
+    "mhlw_kaiko": {"title": "厚生労働省 確かめよう労働条件「解雇理由の証明」", "url": "https://www.check-roudou.mhlw.go.jp/qa/roudousya/kaiko/q5.html"},
+    "courts_roudou_tokyo": {"title": "東京地裁「労働審判申立てに必要な書類」", "url": "https://www.courts.go.jp/tokyo/vc-files/tokyo/file/roudou_sinpan_hituyousyorui.pdf"},
+    "courts_chingin": {"title": "裁判所 訴状記載例（賃金・賞与）", "url": "https://www.courts.go.jp/vc-files/courts/2025/syoshiki/minzi/sosyou/202510sojouchinginsyouyokisairei.pdf"}
   }
 }
