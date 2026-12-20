@@ -78,24 +78,46 @@ def load() -> Catalog:
     return parse(json.loads(raw))
 
 
-def classify(head_text: str, catalog: Catalog | None = None, case_id: str | None = None) -> DocType | None:
-    """1ページ目の上のほうの文字から書類の種類を当てる。長い言葉で当たったものを優先する。
+TITLE_LINE_BONUS = 1000
 
-    case_id があれば、その事件類型によく出る書類を先に見る。
+
+def classify(head_text: str, catalog: Catalog | None = None, case_id: str | None = None,
+             body_text: str = "") -> DocType | None:
+    """1ページ目の上のほうの文字から書類の種類を当てる。
+
+    表題の行（言葉がその行の半分以上を占める短い行）で当たったものを一番に、次に長い言葉で
+    当たったものを優先する（領収書の但し書きの「金銭消費貸借」より、表題の「領収書」を取る）。
+    同じ長さの言葉で当たった種類が二つ以上あるとき（「請求書」は請求書にも催告書にもある）は、
+    body_text（1ページ目の文字）に、その種類の必ず書かれる項目がいくつ当たるかで決める。
+    それも同じなら、case_id の事件類型によく出る書類を先にする。
     """
     catalog = catalog or load()
-    text = _norm(head_text)
-    order = list(catalog.doc_types)
+    lines = [ln for ln in (_norm(x) for x in head_text.splitlines()) if ln] or [_norm(head_text)]
+    body = _norm(body_text)
     case = catalog.case(case_id)
-    if case:
-        order.sort(key=lambda d: d.id not in case.documents)
-    best: tuple[int, int, DocType] | None = None
-    for rank, d in enumerate(order):
-        for k in d.title_keywords:
-            pos = text.find(k)
-            if pos < 0:
-                continue
-            score = (len(k) * 10 - min(pos, 9), -rank)
-            if best is None or score > best[:2]:
-                best = (score[0], score[1], d)
-    return best[2] if best else None
+    in_case = set(case.documents) if case else set()
+    scored: list[tuple[int, DocType]] = []
+    for d in catalog.doc_types:
+        best = None
+        for li, ln in enumerate(lines):
+            for k in d.title_keywords:
+                if k not in ln:
+                    continue
+                s = len(k) * 10 - min(li, 9)
+                if len(k) * 2 >= len(ln):
+                    s += TITLE_LINE_BONUS
+                best = s if best is None else max(best, s)
+        if best is not None:
+            scored.append((best, d))
+    if not scored:
+        return None
+    top = max(s for s, _ in scored)
+    tied = [d for s, d in scored if s == top]
+
+    def items_hit(d: DocType) -> int:
+        return sum(1 for it in d.items if it.matches(body)) if body else 0
+
+    # 項目の当たりの数 → 事件類型に入っているか → 一覧の順
+    order = {d.id: i for i, d in enumerate(catalog.doc_types)}
+    tied.sort(key=lambda d: (-items_hit(d), d.id not in in_case, order[d.id]))
+    return tied[0]

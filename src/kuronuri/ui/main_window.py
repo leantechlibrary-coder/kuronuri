@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import doctypes, document, export, word
+from ..core.detect import DictionaryError
 from ..core.document import Analysis
 from ..core.ocr_engine import ModelsNotReady, OcrEngine, check_models, default_models_dir
 from ..core.pdf_text import PdfError, open_pdf, render
@@ -68,7 +69,7 @@ class Loader(QObject):
             pdf = document.open_document(pdf_path, self.ocr_engine, lambda i, n: self.progress.emit(i, n))
             analysis = document.analyze(pdf, self.doc_type_id, self.case_id, self.must_hide)
             self.done.emit(self.token, Loaded(self.path, pdf_path, analysis), "")
-        except (PdfError, word.WordError) as e:
+        except (PdfError, word.WordError, DictionaryError) as e:
             self.done.emit(self.token, None, str(e))
         except Exception as e:
             traceback.print_exc()

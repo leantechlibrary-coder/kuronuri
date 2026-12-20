@@ -5,18 +5,22 @@
 - 日付・金額のある行
 - 本文の段落（条項・番号付きの項目、かなの混ざった長めの行）
 - その書類の種類で必ず書かれる項目（data/doc_types.json）の行。見出しだけの短い行は次の行も残す
+- 号証番号（甲第1号証など）の行
 
 残さない行（手で囲めば白抜きにできる）
 - 住所・電話・口座・生年月日などの欄、署名欄・当事者欄の短い行
+  （ただし「住所」「口座」などの語が文の中に出てくるだけの本文の行は残す。
+  欄の行の中の日付は、生年月日でなければその日付だけ残す）
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from .doctypes import DocType
-from .geometry import Rect, clip, expand
+from .geometry import Rect, clip, expand, union_all
 from .layout import Line
 from .pdf_text import PageText
 
@@ -30,6 +34,8 @@ RE_DATE = re.compile(
 RE_AMOUNT = re.compile(
     r"[¥￥]\s*\d|\d[\d,]*\s*(?:円|万円|千円)|金[\d,一二三四五六七八九十百千万億壱弐参拾〇]+円|[一二三四五六七八九十百千万億壱弐参拾]+円"
 )
+# 金額の部分全体（「金300万円」「¥418,440」「41万8440円」）。番号の有無を見るときに取り除く
+RE_AMOUNT_SPAN = re.compile(r"[¥￥]\s*[\d,]+|金?[\d,]+(?:万[\d,]*)?(?:円|万円|千円)")
 RE_CLAUSE = re.compile(r"^(?:第\d+条|第[" + _KANJI_NUM + r"]+条|\(\d+\)|（\d+）|\d+[.．、)]|[①-⑳]|[" + _KANJI_NUM + r"]+[、.．])")
 RE_KANA = re.compile(r"[ぁ-ゖ]")
 TITLE_TAIL = re.compile(r"(?:書|証|証書|契約|通知|明細|証明|目録|覚書|合意書|請書|報告)$")
@@ -45,6 +51,21 @@ PARTY_ROLES = (
     "差出人", "受取人", "通知人", "被通知人", "甲", "乙", "丙", "丁", "氏名", "名称", "宛先", "殿", "様",
 )
 RE_PARTY_HEAD = re.compile(r"^[\(（【\[]?(?:" + "|".join(sorted(PARTY_ROLES, key=len, reverse=True)) + r")")
+# 号証番号（甲第1号証・乙第3号証の2・甲A第1号証）。当事者欄の「甲」と取り違えないよう先に見る
+RE_EXHIBIT = re.compile(r"[甲乙丙丁][A-ZＡ-Ｚ]?第\s*[\d" + _KANJI_NUM + r"]+\s*号証(?:の\s*[\d" + _KANJI_NUM + r"]+)?")
+# 当事者の呼び名のすぐ後ろに助詞が来れば、欄ではなく文（「甲は、乙に対し」）
+RE_ROLE_IN_SENTENCE = re.compile(
+    r"^(?:" + "|".join(sorted(PARTY_ROLES, key=len, reverse=True)) + r")(?:は|が|に|の|を|と|及び|並びに|から|より|へ)")
+# 生年月日らしい欄（この行の日付は残さない）
+RE_BIRTH = re.compile(r"生年月日|誕生|生まれ|出生|\d日生|[元\d" + _KANJI_NUM + r"]日\s*生|年齢|年令|満\d+歳|\d+歳")
+# 文の中に出てきても欄として黒のままにする語（身分証の番号・金融機関の名前は、文の中の黒塗りで拾い切れないため）
+RE_KEEP_FIELD_IN_SENTENCE = re.compile(
+    r"免許証|保険証|マイナンバー|個人番号|旅券|パスポート|在留カード|住民票コード|基礎年金番号|本籍|"
+    r"銀行|信用金庫|信用組合|農協|労働金庫|ゆうちょ|支店|出張所")
+# 欄の行の中で残してよい日付の見出し（すぐ前にこれがあるときだけ残す。生年月日は見出しがなくても多いため）
+RE_DATE_LABEL = re.compile(
+    r"(?:確認日|交付日|交付|発行日|作成日|契約日|締結日|届出日|受付日|申込日|日付|有効期限|期限|記入日)[:：]?$")
+SENTENCE_MIN_KANA = 6
 
 BODY_MIN_CHARS = 12
 TITLE_MAX_CHARS = 25
@@ -57,13 +78,35 @@ class Pick:
     reason: str
 
 
+def _digits_outside_dates_and_amounts(n: str) -> bool:
+    """日付・金額・条項番号を除いても、4桁以上の数字が残るか（番号らしいものがあるか）。"""
+    rest = RE_DATE.sub("", n)
+    rest = re.sub(r"\d{4}\s*年(?:\s*\d{1,2}\s*月|度)?", "", rest)  # 日のない年月・年度（2024年4月から）
+    rest = RE_AMOUNT_SPAN.sub("", rest)
+    return bool(re.search(r"\d{4,}", rest))
+
+
+def is_sentence(n: str) -> bool:
+    """欄ではなく文の行か（読点・句点があり、ひらがなが多い）。
+
+    「乙及び丙は、住所、電話番号その他の届出事項に…」のように、欄の語が文の中に出てくるだけの行を
+    欄と取り違えないために使う。文の中の氏名・住所・番号は、白抜きの中で黒く塗る（redact）。
+    """
+    return ("、" in n or "。" in n) and len(RE_KANA.findall(n)) >= SENTENCE_MIN_KANA
+
+
 def is_personal_field(line: Line) -> bool:
     n = line.norm
-    if RE_PERSONAL_FIELD.search(n):
-        return True
-    # 当事者欄・署名欄（「借主　山田太郎」のような短い行）。文になっている長い行は本文として扱う
+    m = RE_PERSONAL_FIELD.search(n)
+    if m:
+        # 欄の語で始まる行や、生年月日の行は欄。文の途中に欄の語が出てくるだけなら本文
+        if (m.start() == 0 or RE_BIRTH.search(n) or not is_sentence(n)
+                or RE_KEEP_FIELD_IN_SENTENCE.search(n) or _digits_outside_dates_and_amounts(n)):
+            return True
+    # 当事者欄・署名欄（「借主　山田太郎」のような短い行）。文になっている行は本文として扱う
     if RE_PARTY_HEAD.search(n) and len(n) <= 30 and "。" not in n:
-        return True
+        if not (RE_ROLE_IN_SENTENCE.search(n) and is_sentence(n)):
+            return True
     if n.endswith(("殿", "様", "御中")) and len(n) <= 30:
         return True
     return False
@@ -94,9 +137,12 @@ def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
         picks.setdefault(i, reason)
 
     for i, line in enumerate(lines):
+        n = line.norm
+        if RE_EXHIBIT.fullmatch(n.strip("()（）【】[]")):
+            put(i, "号証番号")
+            continue
         if is_personal_field(line):
             continue
-        n = line.norm
         if is_title(line, page, doc_type, all_titles):
             put(i, "表題")
         if RE_DATE.search(n):
@@ -114,6 +160,41 @@ def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
         if is_body(line):
             put(i, "本文")
     return [Pick(lines[i], r) for i, r in sorted(picks.items())]
+
+
+def _norm_map(line: Line, page: PageText) -> tuple[str, list[Rect]]:
+    """line.norm と同じ形の文字列と、その1字ずつの四角。"""
+    out: list[str] = []
+    boxes: list[Rect] = []
+    for c in page.chars[line.start:line.end]:
+        if c.bbox is None or not c.text.strip():
+            continue
+        for ch in unicodedata.normalize("NFKC", c.text):
+            if ch.strip():
+                out.append(ch)
+                boxes.append(c.bbox)
+    return "".join(out), boxes
+
+
+def field_date_rects(line: Line, page: PageText) -> list[Rect]:
+    """欄の行（白く残さない行）の中で、「確認日」「交付日」などの見出しのすぐ後ろの日付だけの四角。
+
+    見出しのない日付は残さない（当事者欄の名前の横の日付は、生年月日のことが多いため）。
+    生年月日らしい語のある行は何も返さない。
+    """
+    n, char_boxes = _norm_map(line, page)
+    if RE_BIRTH.search(n) or not char_boxes:
+        return []
+    out: list[Rect] = []
+    for m in RE_DATE.finditer(n):
+        if m.end() < len(n) and n[m.end()] == "生":
+            continue
+        if not RE_DATE_LABEL.search(n[max(0, m.start() - 8):m.start()]):
+            continue
+        r = union_all(char_boxes[m.start():m.end()])
+        h = max(r[3] - r[1], 1.0)
+        out.append(clip(expand(r, 1.0, h * 0.2), page.width, page.height))
+    return out
 
 
 def keep_rect(line: Line, page: PageText) -> Rect:

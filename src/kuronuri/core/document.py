@@ -30,6 +30,11 @@ def head_text(pdf: PdfDoc) -> str:
     return "\n".join(ln.text for ln in lines_of(p) if ln.bbox[1] <= p.height * 0.35)
 
 
+def first_page_text(pdf: PdfDoc) -> str:
+    """1ページ目の文字全部。書類の種類が表題だけで決まらないとき、項目の当たり具合で決めるのに使う。"""
+    return pdf.pages[0].text if pdf.pages else ""
+
+
 def open_document(path: Path, ocr_engine=None, progress: Callable[[int, int], None] | None = None) -> PdfDoc:
     return read_pdf(Path(path), ocr_engine=ocr_engine, progress=progress)
 
@@ -40,13 +45,19 @@ def auto_plan(pdf: PdfDoc, doc_type: DocType | None, must_hide: list[str] | None
     catalog = doctypes.load()
     all_titles = tuple(k for d in catalog.doc_types for k in d.title_keywords)
     detector = redact.make_detector(must_hide)
+    blacks_by_page = redact.find_blacks_doc(pdf.pages, detector)
     out: list[PagePlan] = []
     for i, page in enumerate(pdf.pages):
         plan = plans[i] if plans else PagePlan(page.index, page.width, page.height)
         lines = lines_of(page)
-        keeps = [Box(autoselect.keep_rect(p.line, page), AUTO, p.reason)
-                 for p in autoselect.pick_lines(lines, page, doc_type, all_titles)]
-        blacks = [Box(r, AUTO, kind) for r, kind in redact.find_blacks(page, detector)]
+        picks = autoselect.pick_lines(lines, page, doc_type, all_titles)
+        keeps = [Box(autoselect.keep_rect(p.line, page), AUTO, p.reason) for p in picks]
+        picked = {id(p.line) for p in picks}
+        # 欄の行（住所・本人確認欄など）は残さないが、その中の日付（生年月日でないもの）だけは残す
+        keeps += [Box(r, AUTO, "日付") for ln in lines
+                  if id(ln) not in picked and autoselect.is_personal_field(ln)
+                  for r in autoselect.field_date_rects(ln, page)]
+        blacks = [Box(r, AUTO, kind) for r, kind in blacks_by_page[i]]
         plan.replace_auto(keeps, blacks)
         plan.notes = list(page.reasons)
         out.append(plan)
@@ -56,6 +67,7 @@ def auto_plan(pdf: PdfDoc, doc_type: DocType | None, must_hide: list[str] | None
 def analyze(pdf: PdfDoc, doc_type_id: str | None = None, case_id: str | None = None,
             must_hide: list[str] | None = None) -> Analysis:
     catalog = doctypes.load()
-    doc_type = catalog.doc(doc_type_id) if doc_type_id else doctypes.classify(head_text(pdf), catalog, case_id)
+    doc_type = catalog.doc(doc_type_id) if doc_type_id else doctypes.classify(head_text(pdf), catalog, case_id,
+                                                                                   first_page_text(pdf))
     plans = auto_plan(pdf, doc_type, must_hide)
     return Analysis(pdf, plans, doc_type, case_id, list(must_hide or []))
