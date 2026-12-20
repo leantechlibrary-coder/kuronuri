@@ -409,11 +409,11 @@
       "title_keywords": ["戸籍全部事項証明", "除籍全部事項証明", "改製原戸籍", "戸籍謄本", "戸籍抄本", "除籍謄本", "除籍抄本", "全部事項証明", "個人事項証明"],
       "items": [
         {"label": "戸籍事項（編製・改製・転籍）", "keywords": ["戸籍事項", "編製", "改製", "転籍"]},
-        {"label": "婚姻の日", "keywords": ["婚姻日", "婚姻"]},
-        {"label": "離婚の日", "keywords": ["離婚日", "離婚"]},
+        {"label": "婚姻の日", "keywords": ["婚姻日"]},
+        {"label": "離婚の日", "keywords": ["離婚日"]},
         {"label": "子の続柄", "keywords": ["続柄", "長男", "長女", "二男", "次男", "二女", "次女"]},
-        {"label": "死亡の日", "keywords": ["死亡日", "死亡"]},
-        {"label": "発行日", "keywords": ["発行"]}
+        {"label": "死亡の日", "keywords": ["死亡日"]},
+        {"label": "発行日", "keywords": ["発行日"]}
       ],
       "sources": ["chiba_koseki", "courts_rikon", "courts_isan_hiroshima"]
     },
