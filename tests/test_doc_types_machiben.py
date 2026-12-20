@@ -80,6 +80,32 @@ def test_classify_new_titles(title, expected):
     assert doctypes.classify(title).id == expected
 
 
+@pytest.mark.parametrize("head, expected", [
+    # 前からある書類の表題が、新しい書類に取られないこと
+    ("借用書", "kinsen_shohi"),
+    ("請求書", "seikyusho"),
+    ("催告書", "naiyo_shomei_saikoku"),
+    ("通知書", "naiyo_shomei_saikoku"),
+    ("御見積書", "mitsumori"),
+    ("固定資産評価証明書", "hyoka_shomei"),
+    ("固定資産課税台帳記載事項証明書", "hyoka_shomei"),
+    ("全部事項証明書（土地）", "toki_jiko"),
+    ("配達証明書", "haitatsu_shomei"),
+    ("入出金明細", "tsucho_furikomi"),
+    # 内訳の見出しに「既経過利息」があっても請求書・催告書のまま
+    ("請求書\n元金及び既経過利息", "seikyusho"),
+    ("督促状\n既経過利息", "naiyo_shomei_saikoku"),
+])
+def test_existing_titles_keep_their_doc_type(head, expected):
+    assert doctypes.classify(head).id == expected
+
+
+def test_non_vehicle_repair_estimate_stays_a_plain_estimate():
+    # 給湯器などの修理の見積書は、車の修理見積書にしない
+    body = "件名 給湯器交換工事 品名 型式 部品 交換 修理 数量 単価 合計 消費税 有効期限"
+    assert doctypes.classify("御見積書", body_text=body).id == "mitsumori"
+
+
 def test_notice_titles_do_not_fall_into_the_demand_letter():
     # 催告書（内容証明）の表題の手がかり「通知書」より、解雇・労働条件の言葉を先に取る
     assert doctypes.classify("解雇通知書").id != "naiyo_shomei_saikoku"
