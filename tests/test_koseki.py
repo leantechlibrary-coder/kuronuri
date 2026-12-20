@@ -36,6 +36,13 @@ KOSEKI = [
     (60, 474, "【死亡日】令和6年3月1日", 10),
     (60, 492, "【死亡地】東京都千代田区", 10),
     (60, 510, "【届出人】親族　甲野次郎", 10),
+    (60, 528, "【死亡時分】午前10時", 10),
+    (60, 550, "養子縁組　【縁組日】平成25年7月1日", 10),
+    (60, 568, "【養親の戸籍】東京都千代田区架空町三丁目4番地　甲野三郎", 10),
+    (60, 586, "認　　知　【認知日】平成26年8月1日", 10),
+    (60, 604, "【認知した子の氏名】戊井五郎", 10),
+    (60, 622, "【認知した子の戸籍】京都府架空市架空町5番地　戊井花子", 10),
+    (60, 644, "発行番号　第12345号", 10),
 ]
 
 
@@ -62,7 +69,8 @@ def test_family_register_is_classified_as_koseki(tmp_path):
 def test_family_register_keeps_the_dates_each_case_needs(tmp_path):
     pdf, a = _analyze(tmp_path, "isan_bunkatsu")
     plan = a.plans[0]
-    for needle in ("【出生日】", "【婚姻日】", "【離婚日】", "【死亡日】", "【届出日】昭和55年", "【編製日】", "【続柄】"):
+    for needle in ("【出生日】", "【婚姻日】", "【離婚日】", "【死亡日】", "【届出日】昭和55年", "【編製日】", "【続柄】",
+                   "【縁組日】", "【認知日】"):
         assert _kept(plan, _line(pdf, needle)), needle
 
 
@@ -70,5 +78,19 @@ def test_family_register_blacks_names_domicile_and_places(tmp_path):
     pdf, a = _analyze(tmp_path, "rikon_konpi")
     plan = a.plans[0]
     for needle in ("本　　籍", "氏　　名", "【名】太郎", "【生年月日】", "【父】", "【母】", "【出生地】",
-                   "【届出人】父", "【配偶者氏名】", "【従前戸籍】", "【死亡地】", "【届出人】親族"):
+                   "【届出人】父", "【配偶者氏名】", "【従前戸籍】", "【死亡地】", "【届出人】親族", "【死亡時分】",
+                   "【養親の戸籍】", "【認知した子の氏名】", "【認知した子の戸籍】", "発行番号"):
         assert not _kept(plan, _line(pdf, needle)), needle
+
+
+def test_family_register_field_words_do_not_black_a_withholding_slip_amount(tmp_path):
+    # 戸籍の欄の語はすべての書類に効く。源泉徴収票の「控除対象配偶者　氏名」の段の金額は残す
+    slip = [
+        (220, 50, "給与所得の源泉徴収票", 16),
+        (60, 120, "支払金額　4,800,000円", 10),
+        (60, 140, "控除対象配偶者　氏名　甲野花子　区分　配偶者の合計所得　480,000円", 10),
+    ]
+    pdf = document.open_document(make_pdf(tmp_path / "g.pdf", [slip]))
+    a = document.analyze(pdf, case_id="rikon_konpi")
+    assert a.doc_type.id == "gensen"
+    assert _kept(a.plans[0], _line(pdf, "控除対象配偶者"))
