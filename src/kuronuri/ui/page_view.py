@@ -53,7 +53,7 @@ class PageView(QGraphicsView):
         self.mode = MODE_KEEP
         self._drag_start: QPointF | None = None
         self._drag_now: QPointF | None = None
-        # 直している四角：（四角、つかんだ辺 "l" "r" "t" "b" の組み合わせ、押した所（シーン）、押した所（画面）、元の四角、元が自動の黒塗りか）
+        # 直している四角：（四角、つかんだ辺 "l" "r" "t" "b" の組み合わせ、押した所（シーン）、押した所（画面）、元の四角）
         self._resizing: tuple | None = None
         self._pan_from: QPoint | None = None
         self.zoom = 1.0  # ページ全体を表示したときを 1 とする
@@ -145,8 +145,7 @@ class PageView(QGraphicsView):
             hit = self.edge_at(p)
             if hit:
                 box, edges = hit
-                grow_only = box.source == AUTO and any(b is box for b in self.plan.blacks)
-                self._resizing = (box, edges, p, e.position().toPoint(), box.rect, grow_only)
+                self._resizing = (box, edges, p, e.position().toPoint(), box.rect)
                 return
             self._drag_start = self._drag_now = self._scene_point(e)
         elif e.button() == Qt.MouseButton.MiddleButton:
@@ -163,12 +162,11 @@ class PageView(QGraphicsView):
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - d.y())
             return
         if self._resizing is not None:
-            box, edges, start, start_px, orig, grow_only = self._resizing
+            box, edges, start, start_px, orig = self._resizing
             if (e.position().toPoint() - start_px).manhattanLength() < DRAG_START_PX:
                 return
             p = self._scene_point(e)
-            self.resize_box(box, edges, p.x() - start.x(), p.y() - start.y(), orig=orig, grow_only=grow_only,
-                            emit=False)
+            self.resize_box(box, edges, p.x() - start.x(), p.y() - start.y(), orig=orig, emit=False)
             return
         if self._drag_start is not None:
             self._drag_now = self._scene_point(e)
@@ -217,14 +215,17 @@ class PageView(QGraphicsView):
         group = self.plan.keeps if self.mode == MODE_KEEP else self.plan.blacks
         return edge_hit((group,), p.x(), p.y(), EDGE_PX / scale)
 
-    def resize_box(self, box: Box, edges: str, dx: float, dy: float, orig=None, grow_only: bool = False,
-                   emit: bool = True) -> None:
-        """box のつかんだ辺を、元の四角（orig）から (dx, dy) だけ動かす。grow_only なら元より狭くしない
-        （自動の黒塗りを狭めて名前が見えないように）。自動の四角を直したら手の四角にする（選び直しで消えないように）。"""
+    def resize_box(self, box: Box, edges: str, dx: float, dy: float, orig=None, emit: bool = True) -> None:
+        """box のつかんだ辺を、元の四角（orig）から (dx, dy) だけ動かす。自動の四角を直したら手の四角にする
+        （選び直しで消えないように）。自動の黒塗りは、手の四角になってからも、元の黒塗りより狭くしない
+        （box.min_rect。何度直しても名前が見えないように）。"""
+        if box.source == AUTO and any(b is box for b in self.plan.blacks) and box.min_rect is None:
+            box.min_rect = box.rect
         orig = orig or box.rect
         r = moved_rect(orig, edges, dx, dy, self.plan.width, self.plan.height)
-        if grow_only:
-            r = (min(r[0], orig[0]), min(r[1], orig[1]), max(r[2], orig[2]), max(r[3], orig[3]))
+        if box.min_rect is not None:
+            m = box.min_rect
+            r = (min(r[0], m[0]), min(r[1], m[1]), max(r[2], m[2]), max(r[3], m[3]))
         box.rect = r
         if box.source != MANUAL:
             box.source = MANUAL

@@ -65,6 +65,7 @@ def test_classify_with_category_prefers_its_docs():
 
 TITLE_LINES = [
     (60, 120, "ご案内", 30),  # 表題の決まりの言葉にも「〜書」にも当たらない、いちばん大きい字
+    # （「ご案内」は表題の言葉の一覧にないが、表題らしい終わり方をする）
     (60, 170, "令和6年4月1日", 11),
     (60, 200, "このたびは、下記のとおりお知らせいたします。", 11),
     (60, 230, "住所　東京都千代田区架空町一丁目2番3号", 11),
@@ -105,7 +106,8 @@ def test_largest_text_that_is_a_personal_field_is_not_kept(tmp_path):
 
 
 @pytest.mark.parametrize("text", ["汐見商店", "スナック玲子", "ホテル汐見", "汐見クリニック", "架空酒販",
-                                  "シオミ　レイコ", "鷺沼　康平", "山田太郎様へのご案内"])
+                                  "シオミ　レイコ", "鷺沼　康平", "山田太郎様へのご案内",
+                                  "みどり商店", "ひかり工務店", "あおぞら食堂", "やまだたろう", "やまだたろうさま"])
 def test_large_names_and_shop_names_are_not_kept(tmp_path, text):
     # 大きく書いた名前・屋号（辞書の固有名詞・辞書にない語、表題らしくないもの）は表題として残さない
     from kuronuri.core.geometry import intersects

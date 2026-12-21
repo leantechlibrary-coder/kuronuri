@@ -99,10 +99,15 @@ def test_auto_black_can_grow_but_not_shrink(qtbot, settings, loan_pdf):
     plan = win.analysis.plans[0]
     box = next(b for b in plan.blacks if b.source == AUTO and b.reason == "氏名")
     orig = box.rect
-    win.view.resize_box(box, "t", 0, 5, grow_only=True)  # 狭めようとしても
-    assert box.rect == orig
-    win.view.resize_box(box, "r", 10, 0, orig=orig, grow_only=True)
+    win.view.resize_box(box, "t", 0, 5)  # 狭めようとしても
+    assert box.rect == orig and box.source == MANUAL
+    win.view.resize_box(box, "r", 10, 0)
     assert box.rect[2] == pytest.approx(min(orig[2] + 10, plan.width)) and box.rect[:2] == orig[:2]
+    # 手の四角になってから、もう一度狭めようとしても元より狭くならない
+    win.view.resize_box(box, "r", -60, 0)
+    assert box.rect[2] == pytest.approx(orig[2]) and box.rect[0] == orig[0]
+    win.view.resize_box(box, "l", 60, 0)
+    assert box.rect[0] == pytest.approx(orig[0])
     # 選び直すと自動の黒塗りもまたできる（広げた手の黒塗りは残る）
     win.reselect()
     plan = win.analysis.plans[0]
@@ -118,6 +123,22 @@ def _drag(v, a, b, jiggle=False):
     QTest.mousePress(v.viewport(), Qt.MouseButton.LeftButton, pos=start)
     QTest.mouseMove(v.viewport(), end)
     QTest.mouseRelease(v.viewport(), Qt.MouseButton.LeftButton, pos=end)
+
+
+def test_two_drags_cannot_shrink_auto_black(qtbot, settings, loan_pdf):
+    win = _loaded(qtbot, settings, loan_pdf)
+    win.show()
+    qtbot.waitExposed(win)
+    win.act_black.trigger()
+    plan = win.analysis.plans[0]
+    box = next(b for b in plan.blacks if b.reason == "氏名")
+    orig = box.rect
+    x0, y0, x1, y1 = orig
+    ym = (y0 + y1) / 2
+    _drag(win.view, QPointF(x1, ym), QPointF(x1 + 10, ym))  # 広げる
+    r = box.rect
+    _drag(win.view, QPointF(r[2], ym), QPointF(x0 + 5, ym))  # 狭める
+    assert box.rect[0] <= orig[0] and box.rect[2] >= orig[2] - 0.01
 
 
 def test_click_with_small_jiggle_on_name_black_changes_nothing(qtbot, settings, loan_pdf):

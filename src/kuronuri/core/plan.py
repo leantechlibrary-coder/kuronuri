@@ -20,6 +20,8 @@ class Box:
     rect: Rect
     source: str  # AUTO / MANUAL
     reason: str = ""
+    # 手で幅を変えても、これより狭くしない四角（自動の黒塗りを手で直したとき、元の黒塗りを入れる）
+    min_rect: Rect | None = None
 
 
 @dataclass
