@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QToolBar
 
 from kuronuri.core.plan import AUTO, MANUAL, Box, PagePlan
 from kuronuri.ui.main_window import ALL_CASES, AUTO_DOC, ORDER_KEY, MainWindow
-from kuronuri.ui.page_view import MIN_SIZE, MODE_KEEP, edge_hit, moved_rect, shade_path
+from kuronuri.ui.page_view import MIN_SIZE, MODE_BLACK, MODE_KEEP, edge_hit, moved_rect, shade_path
 
 
 @pytest.fixture
@@ -57,7 +57,15 @@ def test_edge_hit_finds_edges_and_corners():
     assert edge_hit(([b],), 200, 30, 3) is None
 
 
-def test_edge_hit_prefers_blacks_then_smaller():
+def test_edge_hit_inside_small_box_is_limited():
+    # 高さ12の黒塗りの真ん中を押しても、辺をつかまない（内側は高さの4分の1まで）
+    b = Box((150, 401, 200, 413), AUTO)
+    assert edge_hit(([b],), 175, 407, 6.6) is None
+    assert edge_hit(([b],), 175, 401.5, 6.6) == (b, "t")
+    assert edge_hit(([b],), 175, 396, 6.6) == (b, "t")  # 外側は広くつかめる
+
+
+def test_edge_hit_prefers_first_group_then_smaller():
     keep = Box((0, 0, 100, 100), MANUAL)
     small = Box((0, 40, 30, 60), MANUAL)
     black = Box((0, 0, 50, 50), AUTO)
@@ -65,12 +73,13 @@ def test_edge_hit_prefers_blacks_then_smaller():
     assert edge_hit(([], [keep, small]), 0, 55, 3)[0] is small
 
 
-def test_moved_rect_keeps_min_size_and_page():
+def test_moved_rect_moves_by_delta_and_keeps_min_size_and_page():
     r = (10, 10, 100, 50)
-    assert moved_rect(r, "r", 150, 0, 200, 200) == (10, 10, 150, 50)
+    assert moved_rect(r, "r", 50, 0, 200, 200) == (10, 10, 150, 50)
     assert moved_rect(r, "l", 300, 0, 200, 200) == (100 - MIN_SIZE, 10, 100, 50)
     assert moved_rect(r, "t", 0, -20, 200, 200) == (10, 0, 100, 50)
     assert moved_rect(r, "rb", 500, 500, 200, 200) == (10, 10, 200, 200)
+    assert moved_rect(r, "t", 0, 1, 200, 200) == (10, 11, 100, 50)  # 押した所へ飛ばない
 
 
 def test_resizing_auto_box_makes_it_manual_and_survives_reselect(qtbot, settings, loan_pdf):
@@ -78,11 +87,84 @@ def test_resizing_auto_box_makes_it_manual_and_survives_reselect(qtbot, settings
     plan = win.analysis.plans[0]
     box = next(b for b in plan.keeps if b.source == AUTO)
     x0, y0, x1, y1 = box.rect
-    win.view.resize_box(box, "r", QPointF(x1 + 40, y0))
+    win.view.resize_box(box, "r", 40, 0)
     assert box.source == MANUAL and box.rect[2] == pytest.approx(min(x1 + 40, plan.width))
     win.reselect()
     plan = win.analysis.plans[0]
     assert any(b is box for b in plan.keeps)
+
+
+def test_auto_black_can_grow_but_not_shrink(qtbot, settings, loan_pdf):
+    win = _loaded(qtbot, settings, loan_pdf)
+    plan = win.analysis.plans[0]
+    box = next(b for b in plan.blacks if b.source == AUTO and b.reason == "氏名")
+    orig = box.rect
+    win.view.resize_box(box, "t", 0, 5, grow_only=True)  # 狭めようとしても
+    assert box.rect == orig
+    win.view.resize_box(box, "r", 10, 0, orig=orig, grow_only=True)
+    assert box.rect[2] == pytest.approx(min(orig[2] + 10, plan.width)) and box.rect[:2] == orig[:2]
+    # 選び直すと自動の黒塗りもまたできる（広げた手の黒塗りは残る）
+    win.reselect()
+    plan = win.analysis.plans[0]
+    assert any(b.source == AUTO and b.rect == orig for b in plan.blacks)
+    assert any(b is box for b in plan.blacks)
+
+
+def _drag(v, a, b, jiggle=False):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    start, end = v.mapFromScene(a), v.mapFromScene(b)
+    QTest.mousePress(v.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(v.viewport(), end)
+    QTest.mouseRelease(v.viewport(), Qt.MouseButton.LeftButton, pos=end)
+
+
+def test_click_with_small_jiggle_on_name_black_changes_nothing(qtbot, settings, loan_pdf):
+    win = _loaded(qtbot, settings, loan_pdf)
+    win.show()
+    qtbot.waitExposed(win)
+    win.act_black.trigger()
+    plan = win.analysis.plans[0]
+    box = next(b for b in plan.blacks if b.reason == "氏名")
+    before = (box.rect, box.source)
+    x0, y0, x1, y1 = box.rect
+    for y in (y0 + 0.5, (y0 + y1) / 2):  # 辺の上でも真ん中でも
+        _drag(win.view, QPointF((x0 + x1) / 2, y), QPointF((x0 + x1) / 2, y + 0.5))
+    assert (box.rect, box.source) == before
+
+
+def test_black_mode_drag_inside_keep_draws_black(qtbot, settings, loan_pdf):
+    win = _loaded(qtbot, settings, loan_pdf)
+    win.show()
+    qtbot.waitExposed(win)
+    plan = win.analysis.plans[0]
+    win.view.add_box((100, 500, 400, 512), MODE_KEEP)
+    keep = plan.keeps[-1]
+    win.act_black.trigger()
+    n = len(plan.blacks)
+    _drag(win.view, QPointF(200, 501), QPointF(260, 560))
+    assert keep.rect == (100, 500, 400, 512)
+    assert len(plan.blacks) == n + 1
+
+
+def test_resized_keep_and_black_are_used_in_export(qtbot, settings, loan_pdf, tmp_path):
+    import numpy as np
+    import pymupdf
+
+    win = _loaded(qtbot, settings, loan_pdf)
+    plan = win.analysis.plans[0]
+    win.view.add_box((100, 600, 300, 700), MODE_KEEP)
+    keep = plan.keeps[-1]
+    win.view.resize_box(keep, "r", -100, 0)  # 200 まで狭める
+    out = tmp_path / "o.pdf"
+    assert win.export_to(out, quiet=True)
+    d = pymupdf.open(str(out))
+    pix = d[0].get_pixmap(dpi=72)
+    img = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)
+    d.close()
+    assert img[650, 150].max() > 200  # 残した所は白い紙
+    assert img[650, 250].max() == 0  # 狭めて外れた所は黒
 
 
 def test_drag_on_edge_resizes_instead_of_drawing(qtbot, settings, loan_pdf):
@@ -221,9 +303,21 @@ def test_order_dialog_moves_items(qtbot, settings):
     dlg = OrderDialog(ordered_categories(win.catalog, []), win)
     qtbot.addWidget(dlg)
     dlg.list.setCurrentRow(4)
-    dlg.move(-1)
-    dlg.move(-1)
+    dlg.shift(-1)
+    dlg.shift(-1)
     assert dlg.order()[2] == "g_rodo"
     dlg.list.setCurrentRow(0)
-    dlg.move(-1)  # いちばん上より上には行かない
+    dlg.shift(-1)  # いちばん上より上には行かない
     assert dlg.order()[0] == "g_kinsen"
+
+
+def test_ordered_categories_handles_odd_settings():
+    from kuronuri.core import doctypes
+    from kuronuri.ui.main_window import ordered_categories
+
+    cat = doctypes.load()
+    names = lambda gs: [g.name for g in gs]  # noqa: E731
+    assert names(ordered_categories(cat, "g_kaji"))[0] == "家事"  # 1つだけだと文字列で返ることがある
+    assert names(ordered_categories(cat, ["g_kaji", "g_kaji"])).count("家事") == 1
+    assert names(ordered_categories(cat, None)) == [g.name for g in cat.categories]
+    assert names(ordered_categories(cat, 3)) == [g.name for g in cat.categories]

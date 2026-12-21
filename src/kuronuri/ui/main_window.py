@@ -35,9 +35,15 @@ def app_settings() -> QSettings:
 
 def ordered_categories(catalog, order) -> list:
     """設定の並び（id の一覧）に合わせた大分類。設定にない大分類は、一覧の順で後ろに足す。"""
-    order = [x for x in (order or []) if isinstance(x, str)]
+    if isinstance(order, str):  # QSettings は1つだけの一覧を文字列で返すことがある
+        order = [order]
+    if not isinstance(order, (list, tuple)):
+        order = []
     known = {g.id: g for g in catalog.categories}
-    out = [known[x] for x in order if x in known]
+    out = []
+    for x in order:
+        if isinstance(x, str) and x in known and known[x] not in out:
+            out.append(known[x])
     out += [g for g in catalog.categories if g not in out]
     return out
 
@@ -104,8 +110,8 @@ class OrderDialog(QDialog):
             self.list.addItem(it)
         self.list.setCurrentRow(0)
         up, down = QPushButton("上へ"), QPushButton("下へ")
-        up.clicked.connect(lambda: self.move(-1))
-        down.clicked.connect(lambda: self.move(1))
+        up.clicked.connect(lambda: self.shift(-1))
+        down.clicked.connect(lambda: self.shift(1))
         side = QVBoxLayout()
         side.addWidget(up)
         side.addWidget(down)
@@ -121,7 +127,7 @@ class OrderDialog(QDialog):
         lay.addLayout(row)
         lay.addWidget(buttons)
 
-    def move(self, d: int) -> None:
+    def shift(self, d: int) -> None:
         i = self.list.currentRow()
         j = i + d
         if i < 0 or not 0 <= j < self.list.count():

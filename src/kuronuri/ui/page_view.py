@@ -1,7 +1,9 @@
 """1ページを表示し、白抜き（明るい所）と黒塗りを重ねて見せる。
 
 - ドラッグで四角を足し、右クリックで消す。
-- 四角の辺や角をドラッグすると、上下左右の幅を変えられる（自動の四角を直すと、手の四角になる）。
+- 四角の枠の線（辺や角）をドラッグすると、上下左右の幅を変えられる。白抜きを描くときは白抜きの、
+  黒塗りを描くときは黒塗りの枠だけをつかむ。自動の四角を直すと手の四角になる。
+  自動の黒塗り（氏名など）は広げられるが、狭くはしない（見せたいときは右クリックで消す）。
 - ホイールで拡大・縮小（マウスの所を中心に）。真ん中のボタンでドラッグすると動かせる。
 """
 
@@ -18,7 +20,8 @@ DISPLAY_DPI = 110
 MODE_KEEP = "keep"
 MODE_BLACK = "black"
 MIN_SIZE = 3.0  # これより小さい四角は作らない（ポイント）
-EDGE_PX = 7  # 辺をつかめる幅（画面のピクセル。拡大しても同じ）
+EDGE_PX = 7  # 辺をつかめる幅（画面のピクセル。拡大しても同じ）。四角の内側は、四角の幅・高さの4分の1までに抑える
+DRAG_START_PX = 3  # これだけ動かしてから幅を変え始める（クリックの手ぶれで変わらないように）
 PEN_PX = 2.0  # 枠の線の太さ（画面のピクセル。老眼でも見えるように太め）
 ZOOM_STEP = 1.25
 ZOOM_MAX = 8.0  # ページ全体を表示したときの何倍まで拡大するか
@@ -50,7 +53,8 @@ class PageView(QGraphicsView):
         self.mode = MODE_KEEP
         self._drag_start: QPointF | None = None
         self._drag_now: QPointF | None = None
-        self._resizing: tuple[Box, str] | None = None  # （直している四角、つかんだ辺 "l" "r" "t" "b" の組み合わせ）
+        # 直している四角：（四角、つかんだ辺 "l" "r" "t" "b" の組み合わせ、押した所（シーン）、押した所（画面）、元の四角、元が自動の黒塗りか）
+        self._resizing: tuple | None = None
         self._pan_from: QPoint | None = None
         self.zoom = 1.0  # ページ全体を表示したときを 1 とする
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -60,6 +64,8 @@ class PageView(QGraphicsView):
 
     def show_page(self, img, plan: PagePlan) -> None:
         self.plan = plan
+        self._resizing = None
+        self._drag_start = self._drag_now = None
         self._pix.setPixmap(image_to_pixmap(img))
         self._pix.setScale(72.0 / DISPLAY_DPI)
         self.scene().setSceneRect(QRectF(0, 0, plan.width, plan.height))
@@ -135,9 +141,12 @@ class PageView(QGraphicsView):
         if self.plan is None:
             return
         if e.button() == Qt.MouseButton.LeftButton:
-            hit = self.edge_at(self._scene_point(e))
+            p = self._scene_point(e)
+            hit = self.edge_at(p)
             if hit:
-                self._resizing = hit
+                box, edges = hit
+                grow_only = box.source == AUTO and any(b is box for b in self.plan.blacks)
+                self._resizing = (box, edges, p, e.position().toPoint(), box.rect, grow_only)
                 return
             self._drag_start = self._drag_now = self._scene_point(e)
         elif e.button() == Qt.MouseButton.MiddleButton:
@@ -154,8 +163,12 @@ class PageView(QGraphicsView):
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - d.y())
             return
         if self._resizing is not None:
-            box, edges = self._resizing
-            self.resize_box(box, edges, self._scene_point(e), emit=False)
+            box, edges, start, start_px, orig, grow_only = self._resizing
+            if (e.position().toPoint() - start_px).manhattanLength() < DRAG_START_PX:
+                return
+            p = self._scene_point(e)
+            self.resize_box(box, edges, p.x() - start.x(), p.y() - start.y(), orig=orig, grow_only=grow_only,
+                            emit=False)
             return
         if self._drag_start is not None:
             self._drag_now = self._scene_point(e)
@@ -197,15 +210,22 @@ class PageView(QGraphicsView):
         self.changed.emit()
 
     def edge_at(self, p: QPointF) -> tuple[Box, str] | None:
-        """その場所でつかめる四角の辺（黒塗りを先に、小さい四角を先に）。辺は "l" "r" "t" "b" の組み合わせ。"""
+        """その場所でつかめる四角の辺（いま描いている側の四角だけ、小さい四角を先に）。辺は "l" "r" "t" "b" の組み合わせ。"""
         if self.plan is None:
             return None
         scale = self.transform().m11() or 1.0
-        return edge_hit((self.plan.blacks, self.plan.keeps), p.x(), p.y(), EDGE_PX / scale)
+        group = self.plan.keeps if self.mode == MODE_KEEP else self.plan.blacks
+        return edge_hit((group,), p.x(), p.y(), EDGE_PX / scale)
 
-    def resize_box(self, box: Box, edges: str, p: QPointF, emit: bool = True) -> None:
-        """box のつかんだ辺を p まで動かす。自動の四角を直したら手の四角にする（選び直しで消えないように）。"""
-        box.rect = moved_rect(box.rect, edges, p.x(), p.y(), self.plan.width, self.plan.height)
+    def resize_box(self, box: Box, edges: str, dx: float, dy: float, orig=None, grow_only: bool = False,
+                   emit: bool = True) -> None:
+        """box のつかんだ辺を、元の四角（orig）から (dx, dy) だけ動かす。grow_only なら元より狭くしない
+        （自動の黒塗りを狭めて名前が見えないように）。自動の四角を直したら手の四角にする（選び直しで消えないように）。"""
+        orig = orig or box.rect
+        r = moved_rect(orig, edges, dx, dy, self.plan.width, self.plan.height)
+        if grow_only:
+            r = (min(r[0], orig[0]), min(r[1], orig[1]), max(r[2], orig[2]), max(r[3], orig[3]))
+        box.rect = r
         if box.source != MANUAL:
             box.source = MANUAL
             box.reason = f"手で直した（{box.reason}）" if box.reason else "手で直した"
@@ -251,22 +271,34 @@ def shade_path(plan: PagePlan) -> QPainterPath:
     return page.subtracted(holes.simplified())
 
 
+def _near(v: float, edge: float, inward: float, tol: float, inside_dir: int) -> bool:
+    """v が辺 edge の近くか。外側は tol まで、内側（inside_dir の向き）は inward までに抑える。"""
+    d = (v - edge) * inside_dir
+    return -tol <= d <= inward
+
+
 def edge_hit(groups, x: float, y: float, tol: float) -> tuple[Box, str] | None:
-    """(x, y) の近くにある四角の辺。groups の順に見て、同じ組の中では小さい四角を先にする。"""
+    """(x, y) の近くにある四角の辺。groups の順に見て、同じ組の中では小さい四角を先にする。
+
+    四角の内側でつかめるのは、辺から tol と幅・高さの4分の1の小さいほうまで（小さい黒塗りの真ん中を
+    押したら辺をつかんでしまう、ということがないように）。
+    """
     for group in groups:
         found = []
         for b in group:
             x0, y0, x1, y1 = b.rect
             if not (x0 - tol <= x <= x1 + tol and y0 - tol <= y <= y1 + tol):
                 continue
+            in_x = min(tol, (x1 - x0) / 4)
+            in_y = min(tol, (y1 - y0) / 4)
             edges = ""
-            if abs(x - x0) <= tol and abs(x - x0) <= abs(x - x1):
+            if _near(x, x0, in_x, tol, 1):
                 edges += "l"
-            elif abs(x - x1) <= tol:
+            elif _near(x, x1, in_x, tol, -1):
                 edges += "r"
-            if abs(y - y0) <= tol and abs(y - y0) <= abs(y - y1):
+            if _near(y, y0, in_y, tol, 1):
                 edges += "t"
-            elif abs(y - y1) <= tol:
+            elif _near(y, y1, in_y, tol, -1):
                 edges += "b"
             if edges:
                 found.append((area(b.rect), b, edges))
@@ -276,18 +308,25 @@ def edge_hit(groups, x: float, y: float, tol: float) -> tuple[Box, str] | None:
     return None
 
 
-def moved_rect(rect, edges: str, x: float, y: float, width: float, height: float):
-    """rect のつかんだ辺を (x, y) まで動かした四角。ページの外には出さず、MIN_SIZE より小さくしない。"""
+def moved_rect(rect, edges: str, dx: float, dy: float, width: float, height: float):
+    """rect のつかんだ辺を (dx, dy) だけ動かした四角（辺はカーソルの所へ飛ばず、動かした分だけ動く）。
+    ページの外には出さず、MIN_SIZE より小さくしない。"""
     x0, y0, x1, y1 = rect
-    x, y = min(max(x, 0.0), width), min(max(y, 0.0), height)
+
+    def cx(v):
+        return min(max(v, 0.0), width)
+
+    def cy(v):
+        return min(max(v, 0.0), height)
+
     if "l" in edges:
-        x0 = min(x, x1 - MIN_SIZE)
+        x0 = min(cx(x0 + dx), x1 - MIN_SIZE)
     if "r" in edges:
-        x1 = max(x, x0 + MIN_SIZE)
+        x1 = max(cx(x1 + dx), x0 + MIN_SIZE)
     if "t" in edges:
-        y0 = min(y, y1 - MIN_SIZE)
+        y0 = min(cy(y0 + dy), y1 - MIN_SIZE)
     if "b" in edges:
-        y1 = max(y, y0 + MIN_SIZE)
+        y1 = max(cy(y1 + dy), y0 + MIN_SIZE)
     return (x0, y0, x1, y1)
 
 

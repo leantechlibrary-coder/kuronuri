@@ -104,15 +104,31 @@ def test_largest_text_that_is_a_personal_field_is_not_kept(tmp_path):
     assert not any(intersects(b.rect, line.bbox) for b in plan.keeps)
 
 
-def test_name_inside_largest_text_is_still_blacked(tmp_path):
+@pytest.mark.parametrize("text", ["汐見商店", "スナック玲子", "ホテル汐見", "汐見クリニック", "架空酒販",
+                                  "シオミ　レイコ", "鷺沼　康平", "山田太郎様へのご案内"])
+def test_large_names_and_shop_names_are_not_kept(tmp_path, text):
+    # 大きく書いた名前・屋号（辞書の固有名詞・辞書にない語、表題らしくないもの）は表題として残さない
     from kuronuri.core.geometry import intersects
 
-    spec = [(60, 120, "山田太郎様へのご案内", 24)] + TITLE_LINES[1:3]
+    spec = [(60, 120, text, 28)] + TITLE_LINES[1:3]
     pdf, plan = _plan(tmp_path / "d.pdf", spec)
-    line = next(ln for ln in lines_of(pdf.pages[0]) if "山田" in ln.text)
-    i = line.text.index("山田太郎")
-    name_box = line.char_boxes[i]
-    assert any(intersects(b.rect, name_box) for b in plan.blacks)
+    line = next(ln for ln in lines_of(pdf.pages[0]) if ln.text.startswith(text[:2]))
+    assert not any(intersects(b.rect, line.bbox) and b.reason.startswith("表題") for b in plan.keeps)
+
+
+def test_large_text_low_on_page_is_not_kept(tmp_path):
+    spec = TITLE_LINES[1:3] + [(60, 600, "ご案内", 30)]
+    pdf, plan = _plan(tmp_path / "g.pdf", spec)
+    assert not _kept_text(pdf, plan, "ご案内")
+
+
+def test_square_large_line_is_seal_like():
+    from kuronuri.core.layout import Line
+
+    sq = Line(0, 0, 4, "架空酒販", (100, 100, 140, 140), [(100, 100, 120, 120)] * 4)
+    wide = Line(1, 4, 7, "ご案内", (100, 200, 190, 230), [(100, 200, 130, 230)] * 3)
+    assert autoselect._looks_like_seal(sq, [sq, wide])
+    assert not autoselect._looks_like_seal(wide, [sq, wide])
 
 
 def test_largest_lines_helper_ignores_later_pages(tmp_path):

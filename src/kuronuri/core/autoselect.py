@@ -2,8 +2,9 @@
 
 残す行
 - 表題（1ページ目の上のほうの短い行で、書類の名前らしいもの）
-- 1ページ目のいちばん大きい字の行（ほかの行よりはっきり大きく、短いもの。表題として扱う。
-  住所などの欄の行は残さず、中の氏名などは白抜きの中で黒く塗る）
+- 1ページ目の上のほうのいちばん大きい字の行（ほかの行よりはっきり大きく、短く、表題らしいもの。
+  人名・屋号らしい語（辞書の固有名詞や辞書にない語）がある行、住所などの欄の行、印影らしい行は残さない。
+  中の氏名などは白抜きの中で黒く塗る）
 - 日付・金額のある行
 - 本文の段落（条項・番号付きの項目、かなの混ざった長めの行）
 - その書類の種類で必ず書かれる項目（data/doc_types.json）の行。見出しだけの短い行は次の行も残す
@@ -135,11 +136,35 @@ def _char_height(line: Line) -> float:
     return hs[len(hs) // 2]
 
 
-def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:
-    """1ページ目で、字がいちばん大きい行（の番号）。ほかの行よりはっきり大きく、短い行だけ。
+# 表題らしい終わり方（いちばん大きい字を表題とみるとき。is_title の TITLE_TAIL より広い）
+RE_TITLE_LIKE_TAIL = re.compile(
+    r"(?:書|証|票|簿|表|録|状|届|帳|明細|通知|案内|知らせ|報告|一覧|目録|カード|契約|証明|記録|メモ)$")
 
-    文字の層で表題の言葉が拾えない書類（「ご案内」「確認書」以外の名前、スキャンで読み違えた表題）でも
-    表題を残すため。大きさが同じくらいなら（はっきり大きくなければ）何も返さない。
+
+def _title_like(n: str) -> bool:
+    """いちばん大きい字の行が表題らしいか。ひらがなが入る（「ご案内」「お知らせ」）か、表題らしい終わり方をし、
+    人名・屋号らしい語（辞書の固有名詞、辞書にない語）がないこと。辞書が読めなければ表題とみない（黒のまま）。"""
+    if not (RE_KANA.search(n) or RE_TITLE_LIKE_TAIL.search(n)):
+        return False
+    try:
+        from .detect import _sudachi
+
+        tok = _sudachi()
+    except Exception:
+        return False
+    for m in tok.tokenize(n):
+        pos = m.part_of_speech()
+        if pos[1] == "固有名詞" or (m.is_oov() and pos[1] != "数詞"):
+            return False
+    return True
+
+
+def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:
+    """1ページ目の上のほう（上35%）で、字がいちばん大きい行（の番号）。ほかの行よりはっきり大きく、短く、
+    表題らしい行だけ（_title_like）。
+
+    文字の層で表題の言葉が拾えない書類（「ご案内」など一覧にない名前）でも表題を残すため。
+    大きさが同じくらいなら（はっきり大きくなければ）何も返さない。大きく書いた名前や屋号は残さない。
     """
     if page.index != 0 or len(lines) < 2:
         return set()
@@ -149,7 +174,8 @@ def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:
     if usual <= 0 or top < usual * LARGEST_RATIO:
         return set()
     return {i for i, (ln, h) in enumerate(zip(lines, hs))
-            if h >= top * 0.9 and 3 <= len(ln.norm) <= TITLE_MAX_CHARS and not _looks_like_seal(ln, lines)}
+            if h >= top * 0.9 and 3 <= len(ln.norm) <= TITLE_MAX_CHARS and ln.bbox[1] <= page.height * 0.35
+            and not _looks_like_seal(ln, lines) and _title_like(ln.norm)}
 
 
 RE_SEAL = re.compile(r"(?:之印|印|㊞)$")
