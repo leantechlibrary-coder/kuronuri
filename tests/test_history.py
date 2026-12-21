@@ -48,9 +48,27 @@ def test_snapshot_is_not_changed_by_later_edits():
 
 def test_limit():
     a, h = _A(), History(limit=3)
-    for _ in range(10):
+    for i in range(10):
+        a.plans[0].keeps.append(Box((i, i, 10 + i, 10 + i), MANUAL))
         h.push(snapshot(a))
     n = 0
     while h.undo(snapshot(a)) is not None:
         n += 1
     assert n == 3
+
+
+def test_same_state_is_not_pushed_twice():
+    a, h = _A(), History()
+    h.push(snapshot(a))
+    h.push(snapshot(a))
+    assert len(h._undo) == 1
+
+
+def test_changed_pages():
+    from kuronuri.core.history import changed_pages
+
+    a = _A()
+    a.plans.append(PagePlan(1, 100, 100))
+    s0 = snapshot(a)
+    a.plans[1].keeps.append(Box((1, 1, 10, 10), MANUAL))
+    assert changed_pages(s0, snapshot(a)) == [1]

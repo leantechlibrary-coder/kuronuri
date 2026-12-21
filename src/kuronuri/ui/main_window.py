@@ -171,6 +171,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.notes)
         lay.addWidget(self.view, 1)
         self.setCentralWidget(central)
+        self._flash = ""  # 元に戻した・やり直したことを、次に変えるまで知らせる
         self._sel = (None, None)  # 今の四角が、どの事件類型・書類の種類で選んだものか（元に戻すときに欄も戻す）
         self._build_toolbar()
         self._update_status()
@@ -250,25 +251,40 @@ class MainWindow(QMainWindow):
         """四角を変える直前の状態を覚える。"""
         if self.analysis:
             self.history.push(self._state())
+            self._flash = ""
             self._update_undo()
 
-    def _apply(self, state) -> None:
+    def _apply(self, current, state, word: str) -> None:
+        """state に戻す。四角が変わったページが今のページでなければ、そのページを見せる
+        （見えないページで名前の黒塗りが消えたりしないように）。同じページなら拡大はそのまま。"""
         history.restore(self.analysis, state)
+        hide_changed = tuple(self.must_hide) != state.must_hide
         self.must_hide = list(state.must_hide)
         self.case_box.setCurrentIndex(max(self.case_box.findData(state.case_id), 0))
         self._fill_doc_box()
         self.doc_box.setCurrentIndex(max(self.doc_box.findData(state.doc_id), 0))
         self._sel = (state.case_id, state.doc_id)
-        self.go(self.page)
+        pages = history.changed_pages(current, state)
+        notes = [f"{word}しました" + (f"（{'・'.join(str(i + 1) for i in pages[:5])}ページ目）" if pages else "")]
+        if hide_changed:
+            notes.append("必ず隠す語も" + word + "しました")
+        self._flash = "。".join(notes) + "。"
+        if pages and self.page not in pages:
+            self.go(pages[0])
+        else:
+            self.view.refresh(self.analysis.plans[self.page])
+            self._update_status()
 
     def undo(self) -> None:
         if self.analysis and self._thread is None and self.history.can_undo:
-            self._apply(self.history.undo(self._state()))
+            cur = self._state()
+            self._apply(cur, self.history.undo(cur), "元に戻")
         self._update_undo()
 
     def redo(self) -> None:
         if self.analysis and self._thread is None and self.history.can_redo:
-            self._apply(self.history.redo(self._state()))
+            cur = self._state()
+            self._apply(cur, self.history.redo(cur), "やり直")
         self._update_undo()
 
     def _update_undo(self) -> None:
@@ -389,6 +405,7 @@ class MainWindow(QMainWindow):
         self.src_name, self.src_pdf, self.analysis = res.src_name, res.src_pdf, res.analysis
         self.setWindowTitle(f"{APP_TITLE} - {self.src_name.name}")
         self.history.clear()  # 前のファイルの「元に戻す」は持ち越さない
+        self._flash = ""
         self._sel = (self.case_box.currentData(), self.doc_box.currentData())
         if self.ocr_engine is None and any(p.source == "none" for p in res.analysis.pdf.pages):
             QMessageBox.information(self, APP_TITLE, "文字の層がないページがありますが、OCRが入っていないので、"
@@ -433,6 +450,8 @@ class MainWindow(QMainWindow):
                f"このページの白抜き{len(plan.keeps)}か所・黒塗り{len(plan.blacks)}か所")
         if review:
             msg += f"　見たほうがよいページ：{', '.join(map(str, review))}"
+        if self._flash:
+            msg = self._flash + "　" + msg
         self.statusBar().showMessage(msg)
         self.notes.setText("\n".join(plan.notes))
 
@@ -442,8 +461,7 @@ class MainWindow(QMainWindow):
         a = self.analysis
         if not a:
             return
-        if record:
-            self._record()
+        before = self._state() if record else None
         doc_id = self.doc_box.currentData()
         # 初回の判定（document.analyze）と同じく1ページ目の文字も渡す。表題が同じ書類（戸籍と登記など）は項目の当たりで分けるため
         doc_type = self.catalog.doc(doc_id) if doc_id else doctypes.classify(
@@ -452,14 +470,21 @@ class MainWindow(QMainWindow):
         a.doc_type = doc_type
         a.plans = document.auto_plan(a.pdf, doc_type, self.must_hide, plans=a.plans)
         self._sel = (self.case_box.currentData(), doc_id)
+        if before is not None and self._state() != before:  # 何も変わらない選び直しは覚えない（やり直しの分を消さない）
+            self.history.push(before)
+            self._flash = ""
+            self._update_undo()
         self.go(self.page)
 
     def edit_must_hide(self):
         text, ok = QInputDialog.getMultiLineText(
             self, APP_TITLE, "必ず黒く塗る語（1行に1つ。保存しません）", "\n".join(self.must_hide))
         if ok:
+            words = [w.strip() for w in text.splitlines() if w.strip()]
+            if words == self.must_hide:
+                return
             self._record()
-            self.must_hide = [w.strip() for w in text.splitlines() if w.strip()]
+            self.must_hide = words
             self.reselect(record=False)
 
     # --- 書き出し ---

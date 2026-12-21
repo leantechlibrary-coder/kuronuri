@@ -48,9 +48,13 @@ class History:
         return bool(self._redo)
 
     def push(self, before: State) -> None:
-        """変える前の状態を覚える。新しく変えたら、やり直しの分は消す。"""
+        """変える前の状態を覚える。新しく変えたら、やり直しの分は消す。
+        直前に覚えた状態と同じなら覚えない（同じ書類の種類を選び直しただけ、など）。"""
+        if self._undo and self._undo[-1] == before:
+            return
         self._undo.append(before)
-        del self._undo[:-self.limit]
+        if self.limit > 0:
+            del self._undo[:-self.limit]
         self._redo.clear()
 
     def undo(self, current: State) -> State | None:
@@ -68,3 +72,8 @@ class History:
     def clear(self) -> None:
         self._undo.clear()
         self._redo.clear()
+
+
+def changed_pages(a: State, b: State) -> list[int]:
+    """2つの状態で四角が違うページ（の番号）。"""
+    return [i for i, (x, y) in enumerate(zip(a.pages, b.pages)) if x != y]

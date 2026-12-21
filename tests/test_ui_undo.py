@@ -141,3 +141,52 @@ def test_undo_survives_export(win, tmp_path):
     assert win.export_to(tmp_path / "o.pdf", quiet=True)
     win.undo()
     assert not any(b.rect == (60, 600, 300, 650) for b in win.analysis.plans[0].keeps if b.source == MANUAL)
+
+
+def _two_page(qtbot, tmp_path):
+    from conftest import LOAN_LINES, make_pdf
+
+    w = MainWindow(use_ocr=False, settings=QSettings(str(tmp_path / "k2.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(w)
+    w.load(make_pdf(tmp_path / "two.pdf", [LOAN_LINES, LOAN_LINES]))
+    qtbot.waitUntil(lambda: w.analysis is not None and w._thread is None, timeout=10000)
+    return w
+
+
+def test_undo_on_other_page_shows_that_page(qtbot, tmp_path):
+    w = _two_page(qtbot, tmp_path)
+    w.go(1)
+    w.view.add_box((60, 600, 300, 650), MODE_BLACK)
+    w.go(0)
+    w.undo()
+    assert w.page == 1  # 見えないページで黒塗りが消えないよう、そのページを見せる
+    assert "2ページ目" in w.statusBar().currentMessage()
+
+
+def test_undo_on_same_page_keeps_zoom(win):
+    win.view.zoom_in()
+    win.view.zoom_in()
+    z = win.view.zoom
+    win.view.add_box((60, 600, 300, 650), MODE_KEEP)
+    win.undo()
+    assert win.view.zoom == z
+    assert "元に戻しました" in win.statusBar().currentMessage()
+
+
+def test_same_reselect_twice_records_once(win):
+    win.view.add_box((60, 600, 300, 650), MODE_KEEP)
+    win.undo()
+    assert win.act_redo.isEnabled()
+    win.reselect()  # 何も変わらない選び直し
+    assert win.act_redo.isEnabled()  # やり直しの分は消えない
+
+
+def test_undo_must_hide_is_announced(win, monkeypatch):
+    from PyQt6.QtWidgets import QInputDialog
+
+    monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *a, **k: ("汐見", True))
+    win.edit_must_hide()
+    assert win.must_hide == ["汐見"]
+    win.undo()
+    assert win.must_hide == []
+    assert "必ず隠す語も元に戻しました" in win.statusBar().currentMessage()

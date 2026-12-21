@@ -74,6 +74,13 @@ class PageView(QGraphicsView):
         self.fit()
         self.viewport().update()
 
+    def refresh(self, plan: PagePlan) -> None:
+        """同じページの四角だけを入れ替えて描き直す（拡大や表示の場所はそのまま）。"""
+        self.plan = plan
+        self._resizing = None
+        self._drag_start = self._drag_now = None
+        self.viewport().update()
+
     def fit(self) -> None:
         """ページ全体が入る大きさにする（拡大を元に戻す）。"""
         if self.plan:
