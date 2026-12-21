@@ -19,6 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30  # 窓のアプリがエラーの窓で止まっても、6時間待たずに落とす
     defaults:
       run:
         shell: bash
@@ -34,7 +35,7 @@ jobs:
           python -m pip install --require-hashes -r requirements.txt
           python -m pip install --require-hashes -r requirements-build.txt
           python -m pip install --require-hashes -r requirements-dev.txt  # 見本PDFを作る scripts/make_samples.py が tests/conftest.py（pytest）を使う
-          python -m pip install --no-deps .
+          python -m pip install --no-deps --no-build-isolation .  # setuptools はハッシュで入れたものを使う
       - name: OCRのモデルを取ってくる（版とSHA-256は ocr_engine.py に固定）
         run: python scripts/fetch_models.py
       - name: PyInstaller でまとめる
@@ -47,14 +48,26 @@ jobs:
           cp -r models/onnx dist/kuronuri/models/onnx
           cp LICENSE dist/kuronuri/LICENSE.txt
           cp packaging/README_試しビルド.txt dist/kuronuri/
-      - name: まとめたアプリで確かめる（スキャンを本物のOCRで読み、書き出す）
+      - name: まとめたアプリで確かめる（スキャンを本物のOCRで読み、名前が黒くなるか・画面の部品が読めるかまで見る）
         run: |
           python scripts/make_samples.py
-          ./dist/kuronuri/kuronuri.exe --selftest "samples/見本_借用書_スキャン.pdf" "$RUNNER_TEMP/out_scan.pdf" "$RUNNER_TEMP/selftest_scan.json" || code=$?
-          cat "$RUNNER_TEMP/selftest_scan.json"
-          ./dist/kuronuri/kuronuri.exe --selftest "samples/見本_借用書_文字.pdf" "$RUNNER_TEMP/out_text.pdf" "$RUNNER_TEMP/selftest_text.json" || code=$?
-          cat "$RUNNER_TEMP/selftest_text.json"
-          exit "${code:-0}"
+          exe=./dist/kuronuri/kuronuri.exe
+          check() {  # check 見本の種類 入力 名前
+            local rep="$RUNNER_TEMP/selftest_$3.json" c=0
+            timeout 600 "$exe" --selftest "$2" "$RUNNER_TEMP/out_$3.pdf" "$rep" "$1" || c=$?
+            cat "$rep" 2>/dev/null || cat "$rep.err.txt" 2>/dev/null || { echo "結果のファイルがありません（終了コード $c）"; [ "$c" -ne 0 ] || c=9; }
+            echo
+            return "$c"
+          }
+          code=0
+          check loan-scan "samples/見本_借用書_スキャン.pdf" scan || code=$?
+          check loan-text "samples/見本_借用書_文字.pdf" text || code=$?
+          # 失敗が本当に失敗として返ることも確かめる（PDFでないファイル）
+          echo "PDFではない" > "$RUNNER_TEMP/not_pdf.pdf"
+          if check loan-scan "$RUNNER_TEMP/not_pdf.pdf" bad; then
+            echo "壊れたファイルで失敗しませんでした"; code=1
+          fi
+          exit "$code"
       - name: zipにして下書きのReleaseに置く
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,7 +83,7 @@ jobs:
           - もとのコミット: ${GITHUB_SHA}（ブランチ ${GITHUB_REF_NAME}）
           - zip の SHA-256: ${sha}
           - zip を展開して kuronuri\\kuronuri.exe を開く。OCRのモデルは models\\onnx に入っています。
-          - ビルドの中の確かめ（見本のスキャンを本物のOCRで読んで書き出す）は通っています。
+          - ビルドの中の確かめ（見本のスキャンを本物のOCRで読み、名前が黒くなって書き出せること、画面の部品が読み込めること）は通っています。
           EOF
-          gh release create "test-${short}-${GITHUB_RUN_NUMBER}" "$name" --draft \
+          gh release create "test-${short}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" "$name" --draft \
             --target "$GITHUB_SHA" --title "kuronuri 試しビルド ${short}" --notes-file notes.md
