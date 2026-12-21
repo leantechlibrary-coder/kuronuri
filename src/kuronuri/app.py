@@ -10,6 +10,10 @@ def main() -> int:
     from .core import offline
 
     offline.enforce()  # 外への接続を止める（PCの中だけで動く）
+    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":  # ビルドの確かめ（画面は出さない）
+        from . import selftest
+
+        return selftest.main(sys.argv[2:])
     from PyQt6.QtWidgets import QApplication
 
     from .ui.main_window import MainWindow

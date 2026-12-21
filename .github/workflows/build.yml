@@ -1,0 +1,73 @@
+name: build
+
+# Windows用の試しのビルド（PyInstaller --onedir ＋ OCRのモデル）を作り、下書きのReleaseに置く。
+# - ビルドしたものは Actions の成果物（artifact）には置かない。下書きのReleaseにだけ置く（Opuさんの方針）。
+# - 下書きのReleaseは、リポジトリに書き込める人にしか見えない。タグも公開するまで作られない。
+# - 動かし方: Actions の画面から手で（workflow_dispatch、mainに入ってから）か、build/ で始まるブランチを押す。
+on:
+  workflow_dispatch:
+  push:
+    branches: ["build/**"]
+
+permissions:
+  contents: write  # 下書きのReleaseを作るため
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 部品を入れる（ハッシュで確かめる）
+        run: |
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install --require-hashes -r requirements-build.txt
+          python -m pip install --no-deps .
+      - name: OCRのモデルを取ってくる（版とSHA-256は ocr_engine.py に固定）
+        run: python scripts/fetch_models.py
+      - name: PyInstaller でまとめる
+        run: |
+          cd packaging
+          pyinstaller kuronuri.spec --noconfirm --distpath ../dist --workpath ../build
+      - name: モデルとライセンスを横に置く
+        run: |
+          mkdir -p dist/kuronuri/models
+          cp -r models/onnx dist/kuronuri/models/onnx
+          cp LICENSE dist/kuronuri/LICENSE.txt
+          cp packaging/README_試しビルド.txt dist/kuronuri/
+      - name: まとめたアプリで確かめる（スキャンを本物のOCRで読み、書き出す）
+        run: |
+          python scripts/make_samples.py
+          ./dist/kuronuri/kuronuri.exe --selftest "samples/見本_借用書_スキャン.pdf" "$RUNNER_TEMP/out_scan.pdf" "$RUNNER_TEMP/selftest_scan.json" || code=$?
+          cat "$RUNNER_TEMP/selftest_scan.json"
+          ./dist/kuronuri/kuronuri.exe --selftest "samples/見本_借用書_文字.pdf" "$RUNNER_TEMP/out_text.pdf" "$RUNNER_TEMP/selftest_text.json" || code=$?
+          cat "$RUNNER_TEMP/selftest_text.json"
+          exit "${code:-0}"
+      - name: zipにして下書きのReleaseに置く
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${GITHUB_SHA::7}"
+          name="kuronuri-test-${short}-win64.zip"
+          python -c "import shutil; shutil.make_archive('kuronuri-test', 'zip', 'dist', 'kuronuri')"
+          mv kuronuri-test.zip "$name"
+          sha=$(sha256sum "$name" | cut -d' ' -f1)
+          cat > notes.md <<EOF
+          kuronuri の試しビルド（Windows 64bit、署名なし）。下書きなので、リポジトリに書き込める人にしか見えません。
+
+          - もとのコミット: ${GITHUB_SHA}（ブランチ ${GITHUB_REF_NAME}）
+          - zip の SHA-256: ${sha}
+          - zip を展開して kuronuri\\kuronuri.exe を開く。OCRのモデルは models\\onnx に入っています。
+          - ビルドの中の確かめ（見本のスキャンを本物のOCRで読んで書き出す）は通っています。
+          EOF
+          gh release create "test-${short}-${GITHUB_RUN_NUMBER}" "$name" --draft \
+            --target "$GITHUB_SHA" --title "kuronuri 試しビルド ${short}" --notes-file notes.md

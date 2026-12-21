@@ -1,0 +1,7 @@
+# ビルド（PyInstaller）に要るもの。.github/workflows/build.yml だけで使う:
+#   pip-compile --allow-unsafe --generate-hashes --output-file=requirements-build.txt --strip-extras requirements-build.in
+-c requirements.txt
+pyinstaller
+# Windowsでだけ要る部品（Linuxで pip-compile すると落ちるので、はっきり書く）
+pefile
+pywin32-ctypes
