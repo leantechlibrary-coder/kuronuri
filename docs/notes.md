@@ -134,3 +134,16 @@
   - 縦書きの改製原戸籍・戸籍謄本は【】の欄がなく「昭和五拾五年壱月弐日東京都千代田区で出生同月拾日父届出入籍」のような文なので、本文として名前と場所ごと白く残る（前からの問題）。「五拾五」「壱」のような字は日付の形にも当たらない。縦書きの戸籍は自動に頼らず、要る日付だけ手で囲む。
   - 【婚姻日】と【配偶者氏名】のように二つの欄が1行にまとまると、行ごと黒になり日付も残らない（全部事項証明書はふつう1欄1行なのでまれ）。
   - 【生年月日】の行は前からの決まりで黒。同じ日付は【出生日】の行で白く残る。
+
+## 2026-12-21 Windows用の試しビルド（ブランチ build/windows-trial）
+
+### 決めたこと
+- PyInstaller を足した（ビルドだけに使う。requirements-build.in/txt、ハッシュ付き）。Opuさんの了解あり（「進めて」）。
+- ビルドは GitHub Actions の Windows（.github/workflows/build.yml）。--onedir の窓のアプリにし、OCRのモデル（PP-OCRv6、scripts/fetch_models.py でハッシュを確かめる）を kuronuri.exe の横の models/onnx に置く。zip にして下書きのReleaseにだけ置く（Actions の成果物には置かない。LTLの方針）。
+- 動かすのは build/ で始まるブランチを押したときと、Actions の画面から手で（mainに入ってから）。リポジトリは公開なので Actions の利用料はかからない。
+- `kuronuri.exe --selftest 入力 出力 結果.json` を足した（src/kuronuri/selftest.py）。画面を出さず、モデルがそろっていることを必ず確かめ、読み込み→自動の白抜き→書き出しをして結果を JSON に書く。理由: 配る形のアプリに辞書・書類一覧・モデルが入っているかを、ビルドの中で見るため（窓のアプリは標準出力がないのでファイルに書く）。
+- requirements-build.in に pefile と pywin32-ctypes をはっきり書いた。理由: Linuxで pip-compile すると Windows だけの部品が落ち、Windows の --require-hashes で止まるため。
+
+### 確かめたこと
+- テスト101件が通る（この作業場では libEGL がなく test_ui は回せないので、test_ui を除いて回した。CIでは全部回る）。
+- Linux で PyInstaller のビルドが通り、まとめたアプリの --selftest が動く（モデルがないので「モデルがそろっていません」で止まるのを確かめた）。Windows でのビルドと本物のモデルでの確かめは build.yml で行う。

@@ -20,7 +20,7 @@ kuronuri は、PDFのうちAIに見せる所だけを白く残し、ほかを全
 - OCRのモデル: `python scripts/fetch_models.py`（models/onnx に入る。なければスキャンのページは手で囲む）
 - 見本PDF: `python scripts/make_samples.py`（架空の借用書）
 - 書類の項目一覧の読みやすい版: `python scripts/make_doc_types_md.py` で docs/doc_types.md を作り直す
-- ビルド: 未確認（まだ作っていない）
+- ビルド: `.github/workflows/build.yml`（Windowsで PyInstaller --onedir、OCRのモデルを横に置き、`kuronuri.exe --selftest` で確かめて、zipを下書きのReleaseに置く）。build/ で始まるブランチを押すか、Actions の画面から手で動かす。設定は packaging/kuronuri.spec、部品は requirements-build.txt（ハッシュ付き）
 
 ## テストと品質
 - 機能を足す・直すときは、先にテストを書いてから実装する。
