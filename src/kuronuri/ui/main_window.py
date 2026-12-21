@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QToolBar, QVBoxLayout, QWidget,
 )
 
-from ..core import doctypes, document, export, word
+from ..core import doctypes, document, export, history, word
 from ..core.detect import DictionaryError
 from ..core.document import Analysis
 from ..core.ocr_engine import ModelsNotReady, OcrEngine, check_models, default_models_dir
@@ -158,8 +158,10 @@ class MainWindow(QMainWindow):
         self._load_token = 0
         self._work_dir: Path | None = None  # Wordから変換したPDFを置く一時フォルダ
 
+        self.history = history.History()  # 開いているファイルの「元に戻す・やり直し」
         self.view = PageView()
         self.view.changed.connect(self._update_status)
+        self.view.before_change.connect(self._record)
         self.notes = QLabel()
         self.notes.setWordWrap(True)
         self.notes.setStyleSheet("color: #8a4500; font-weight: bold;")
@@ -169,8 +171,10 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.notes)
         lay.addWidget(self.view, 1)
         self.setCentralWidget(central)
+        self._sel = (None, None)  # 今の四角が、どの事件類型・書類の種類で選んだものか（元に戻すときに欄も戻す）
         self._build_toolbar()
         self._update_status()
+        self._update_undo()
         self.fit_to_toolbars()
 
     # --- 部品 ---
@@ -198,7 +202,7 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.doc_box)
         self._fill_case_box()
         self._fill_doc_box()
-        self.act_reselect = QAction("自動で選び直す", self, triggered=self.reselect)
+        self.act_reselect = QAction("自動で選び直す", self, triggered=lambda: self.reselect())
         tb.addAction(self.act_reselect)
         self.act_order = QAction("並びの設定…", self, triggered=self.edit_order)
         self.act_order.setToolTip("事件類型の並びを変えます（次に開いたときも同じ並び）")
@@ -207,6 +211,13 @@ class MainWindow(QMainWindow):
         tb = QToolBar("描く・見る・書き出す")
         tb.setMovable(False)
         self.addToolBar(tb)
+        self.act_undo = QAction("元に戻す", self, shortcut=QKeySequence.StandardKey.Undo, triggered=self.undo)
+        self.act_redo = QAction("やり直し", self, shortcut="Ctrl+Y", triggered=self.redo)
+        self.act_undo.setToolTip("描いた・消した・幅を変えた・選び直した四角を元に戻します（Ctrl+Z）")
+        self.act_redo.setToolTip("元に戻したことをやり直します（Ctrl+Y）")
+        tb.addAction(self.act_undo)
+        tb.addAction(self.act_redo)
+        tb.addSeparator()
         group = QActionGroup(self)
         self.act_keep = QAction("白抜きを描く", self, checkable=True, checked=True,
                                 triggered=lambda: self._set_mode(MODE_KEEP))
@@ -229,6 +240,41 @@ class MainWindow(QMainWindow):
 
     def _set_mode(self, mode):
         self.view.mode = mode
+
+    # --- 元に戻す・やり直し ---
+
+    def _state(self):
+        return history.snapshot(self.analysis, self._sel[0], self._sel[1], self.must_hide)
+
+    def _record(self) -> None:
+        """四角を変える直前の状態を覚える。"""
+        if self.analysis:
+            self.history.push(self._state())
+            self._update_undo()
+
+    def _apply(self, state) -> None:
+        history.restore(self.analysis, state)
+        self.must_hide = list(state.must_hide)
+        self.case_box.setCurrentIndex(max(self.case_box.findData(state.case_id), 0))
+        self._fill_doc_box()
+        self.doc_box.setCurrentIndex(max(self.doc_box.findData(state.doc_id), 0))
+        self._sel = (state.case_id, state.doc_id)
+        self.go(self.page)
+
+    def undo(self) -> None:
+        if self.analysis and self._thread is None and self.history.can_undo:
+            self._apply(self.history.undo(self._state()))
+        self._update_undo()
+
+    def redo(self) -> None:
+        if self.analysis and self._thread is None and self.history.can_redo:
+            self._apply(self.history.redo(self._state()))
+        self._update_undo()
+
+    def _update_undo(self) -> None:
+        busy = self._thread is not None
+        self.act_undo.setEnabled(not busy and self.history.can_undo)
+        self.act_redo.setEnabled(not busy and self.history.can_redo)
 
     def fit_to_toolbars(self) -> None:
         """起動したとき、ボタンが全部見える幅にする（画面に入る大きさまで）。"""
@@ -297,6 +343,7 @@ class MainWindow(QMainWindow):
         for w in (self.act_open, self.act_export, self.act_reselect, self.act_must_hide, self.act_order,
                   self.doc_box, self.case_box):
             w.setEnabled(not busy)
+        self._update_undo()
 
     def _run_loader(self, loader: Loader, work_dir: Path):
         dlg = QProgressDialog("読み込んでいます…", None, 0, 0, self)
@@ -341,6 +388,8 @@ class MainWindow(QMainWindow):
         self._doc, self._work_dir = doc, work_dir
         self.src_name, self.src_pdf, self.analysis = res.src_name, res.src_pdf, res.analysis
         self.setWindowTitle(f"{APP_TITLE} - {self.src_name.name}")
+        self.history.clear()  # 前のファイルの「元に戻す」は持ち越さない
+        self._sel = (self.case_box.currentData(), self.doc_box.currentData())
         if self.ocr_engine is None and any(p.source == "none" for p in res.analysis.pdf.pages):
             QMessageBox.information(self, APP_TITLE, "文字の層がないページがありますが、OCRが入っていないので、"
                                     "そのページは自動で選べません。見せる所を手で囲んでください。")
@@ -389,10 +438,12 @@ class MainWindow(QMainWindow):
 
     # --- 選び直し・必ず隠す語 ---
 
-    def reselect(self):
+    def reselect(self, record: bool = True):
         a = self.analysis
         if not a:
             return
+        if record:
+            self._record()
         doc_id = self.doc_box.currentData()
         # 初回の判定（document.analyze）と同じく1ページ目の文字も渡す。表題が同じ書類（戸籍と登記など）は項目の当たりで分けるため
         doc_type = self.catalog.doc(doc_id) if doc_id else doctypes.classify(
@@ -400,14 +451,16 @@ class MainWindow(QMainWindow):
             document.first_page_text(a.pdf))
         a.doc_type = doc_type
         a.plans = document.auto_plan(a.pdf, doc_type, self.must_hide, plans=a.plans)
+        self._sel = (self.case_box.currentData(), doc_id)
         self.go(self.page)
 
     def edit_must_hide(self):
         text, ok = QInputDialog.getMultiLineText(
             self, APP_TITLE, "必ず黒く塗る語（1行に1つ。保存しません）", "\n".join(self.must_hide))
         if ok:
+            self._record()
             self.must_hide = [w.strip() for w in text.splitlines() if w.strip()]
-            self.reselect()
+            self.reselect(record=False)
 
     # --- 書き出し ---
 

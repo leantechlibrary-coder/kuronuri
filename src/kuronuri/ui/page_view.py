@@ -41,6 +41,7 @@ def image_to_pixmap(img) -> QPixmap:
 
 class PageView(QGraphicsView):
     changed = pyqtSignal()
+    before_change = pyqtSignal()  # 四角を描く・消す・幅を変える直前（元に戻すための状態を覚える）
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,6 +56,7 @@ class PageView(QGraphicsView):
         self._drag_now: QPointF | None = None
         # 直している四角：（四角、つかんだ辺 "l" "r" "t" "b" の組み合わせ、押した所（シーン）、押した所（画面）、元の四角）
         self._resizing: tuple | None = None
+        self._resize_started = False  # 実際に幅を変え始めたか（押しただけなら元に戻す記録を作らない）
         self._pan_from: QPoint | None = None
         self.zoom = 1.0  # ページ全体を表示したときを 1 とする
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -146,6 +148,7 @@ class PageView(QGraphicsView):
             if hit:
                 box, edges = hit
                 self._resizing = (box, edges, p, e.position().toPoint(), box.rect)
+                self._resize_started = False
                 return
             self._drag_start = self._drag_now = self._scene_point(e)
         elif e.button() == Qt.MouseButton.MiddleButton:
@@ -165,6 +168,9 @@ class PageView(QGraphicsView):
             box, edges, start, start_px, orig = self._resizing
             if (e.position().toPoint() - start_px).manhattanLength() < DRAG_START_PX:
                 return
+            if not self._resize_started:
+                self._resize_started = True
+                self.before_change.emit()
             p = self._scene_point(e)
             self.resize_box(box, edges, p.x() - start.x(), p.y() - start.y(), orig=orig, emit=False)
             return
@@ -190,7 +196,8 @@ class PageView(QGraphicsView):
             return
         if self._resizing is not None:
             self._resizing = None
-            self.changed.emit()
+            if self._resize_started:
+                self.changed.emit()
             self.viewport().update()
             return
         if self._drag_start is None or self.plan is None:
@@ -204,6 +211,7 @@ class PageView(QGraphicsView):
     def add_box(self, rect, mode: str | None = None) -> None:
         mode = mode or self.mode
         target = self.plan.keeps if mode == MODE_KEEP else self.plan.blacks
+        self.before_change.emit()
         target.append(Box(tuple(rect), MANUAL, "手で囲んだ"))
         self.changed.emit()
 
@@ -219,6 +227,8 @@ class PageView(QGraphicsView):
         """box のつかんだ辺を、元の四角（orig）から (dx, dy) だけ動かす。自動の四角を直したら手の四角にする
         （選び直しで消えないように）。自動の黒塗りは、手の四角になってからも、元の黒塗りより狭くしない
         （box.min_rect。何度直しても名前が見えないように）。"""
+        if emit:  # 1回だけの呼び出し（マウスのドラッグでは、動かし始めたときに覚える）
+            self.before_change.emit()
         if box.source == AUTO and any(b is box for b in self.plan.blacks) and box.min_rect is None:
             box.min_rect = box.rect
         orig = orig or box.rect
@@ -244,6 +254,7 @@ class PageView(QGraphicsView):
         return None
 
     def remove_box(self, box: Box) -> None:
+        self.before_change.emit()
         for group in (self.plan.blacks, self.plan.keeps):
             if any(b is box for b in group):
                 group[:] = [b for b in group if b is not box]
