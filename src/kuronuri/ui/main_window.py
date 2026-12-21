@@ -8,11 +8,11 @@ import traceback
 from datetime import date
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QObject, QSettings, Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QKeySequence
 from PyQt6.QtWidgets import (
-    QComboBox, QFileDialog, QInputDialog, QLabel, QMainWindow, QMessageBox, QProgressDialog, QToolBar,
-    QVBoxLayout, QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget,
+    QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QToolBar, QVBoxLayout, QWidget,
 )
 
 from ..core import doctypes, document, export, word
@@ -24,7 +24,22 @@ from .page_view import DISPLAY_DPI, MODE_BLACK, MODE_KEEP, PageView
 
 APP_TITLE = "kuronuri"
 AUTO_DOC = "（自動で当てる）"
-NO_CASE = "（事件類型を選ばない）"
+ALL_CASES = "すべて"
+ORDER_KEY = "category_order"  # 事件類型（大分類）の並び。設定に覚える
+
+
+def app_settings() -> QSettings:
+    """このPCの設定（事件類型の並びなど）。外には送らない。"""
+    return QSettings("LeanTechLibrary", "kuronuri")
+
+
+def ordered_categories(catalog, order) -> list:
+    """設定の並び（id の一覧）に合わせた大分類。設定にない大分類は、一覧の順で後ろに足す。"""
+    order = [x for x in (order or []) if isinstance(x, str)]
+    known = {g.id: g for g in catalog.categories}
+    out = [known[x] for x in order if x in known]
+    out += [g for g in catalog.categories if g not in out]
+    return out
 
 
 def make_ocr_engine():
@@ -76,11 +91,54 @@ class Loader(QObject):
             self.done.emit(self.token, None, f"読み込みの途中で問題が起きました（{type(e).__name__}）。")
 
 
+class OrderDialog(QDialog):
+    """事件類型（大分類）の並びを変える。"""
+
+    def __init__(self, categories, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("事件類型の並び")
+        self.list = QListWidget()
+        for g in categories:
+            it = QListWidgetItem(g.name)
+            it.setData(Qt.ItemDataRole.UserRole, g.id)
+            self.list.addItem(it)
+        self.list.setCurrentRow(0)
+        up, down = QPushButton("上へ"), QPushButton("下へ")
+        up.clicked.connect(lambda: self.move(-1))
+        down.clicked.connect(lambda: self.move(1))
+        side = QVBoxLayout()
+        side.addWidget(up)
+        side.addWidget(down)
+        side.addStretch(1)
+        row = QHBoxLayout()
+        row.addWidget(self.list, 1)
+        row.addLayout(side)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("選ぶ欄に出す順（「すべて」はいつもいちばん上）"))
+        lay.addLayout(row)
+        lay.addWidget(buttons)
+
+    def move(self, d: int) -> None:
+        i = self.list.currentRow()
+        j = i + d
+        if i < 0 or not 0 <= j < self.list.count():
+            return
+        it = self.list.takeItem(i)
+        self.list.insertItem(j, it)
+        self.list.setCurrentRow(j)
+
+    def order(self) -> list[str]:
+        return [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.list.count())]
+
+
 class MainWindow(QMainWindow):
-    def __init__(self, ocr_engine=None, use_ocr: bool = True):
+    def __init__(self, ocr_engine=None, use_ocr: bool = True, settings: QSettings | None = None):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
-        self.resize(1000, 900)
+        self.settings = settings if settings is not None else app_settings()
         self.catalog = doctypes.load()
         self.ocr_engine = ocr_engine if ocr_engine is not None else (make_ocr_engine() if use_ocr else None)
         self.analysis: Analysis | None = None
@@ -98,7 +156,7 @@ class MainWindow(QMainWindow):
         self.view.changed.connect(self._update_status)
         self.notes = QLabel()
         self.notes.setWordWrap(True)
-        self.notes.setStyleSheet("color: #b36b00;")
+        self.notes.setStyleSheet("color: #8a4500; font-weight: bold;")
         central = QWidget()
         lay = QVBoxLayout(central)
         lay.setContentsMargins(4, 4, 4, 4)
@@ -107,32 +165,42 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self._build_toolbar()
         self._update_status()
+        self.fit_to_toolbars()
 
     # --- 部品 ---
 
     def _build_toolbar(self):
-        tb = QToolBar("操作")
+        # 2段に分ける（1段だとボタンが入りきらず、右端が「»」に隠れるため）
+        tb = QToolBar("ファイルと種類")
         tb.setMovable(False)
         self.addToolBar(tb)
         self.act_open = QAction("開く…", self, shortcut=QKeySequence.StandardKey.Open, triggered=self.choose_file)
         tb.addAction(self.act_open)
         tb.addSeparator()
+        tb.addWidget(QLabel(" 事件類型 "))
         self.case_box = QComboBox()
-        self.case_box.addItem(NO_CASE, None)
-        for c in self.catalog.case_types:
-            self.case_box.addItem(c.name, c.id)
-        self.case_box.setToolTip("事件類型を選ぶと、その類型によく出る書類から先に当てます")
+        self.case_box.setToolTip("事件類型を選ぶと、書類の種類の一覧をしぼり、その類型によく出る書類から先に当てます")
+        self.case_box.activated.connect(lambda _i: self._case_changed())
         tb.addWidget(self.case_box)
+        tb.addWidget(QLabel(" 書類の種類 "))
         self.doc_box = QComboBox()
-        self.doc_box.addItem(AUTO_DOC, None)
-        for d in self.catalog.doc_types:
-            self.doc_box.addItem(d.name, d.id)
         self.doc_box.setToolTip("書類の種類。変えると自動の白抜きを選び直します")
+        # 長い名前に合わせて欄が広がると、1段目のボタンがはみ出す。欄は短めにし、開いた一覧では全部見せる
+        self.doc_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.doc_box.setMinimumContentsLength(16)
         self.doc_box.activated.connect(lambda _i: self.reselect())
         tb.addWidget(self.doc_box)
+        self._fill_case_box()
+        self._fill_doc_box()
         self.act_reselect = QAction("自動で選び直す", self, triggered=self.reselect)
         tb.addAction(self.act_reselect)
-        tb.addSeparator()
+        self.act_order = QAction("並びの設定…", self, triggered=self.edit_order)
+        self.act_order.setToolTip("事件類型の並びを変えます（次に開いたときも同じ並び）")
+        tb.addAction(self.act_order)
+        self.addToolBarBreak()
+        tb = QToolBar("描く・見る・書き出す")
+        tb.setMovable(False)
+        self.addToolBar(tb)
         group = QActionGroup(self)
         self.act_keep = QAction("白抜きを描く", self, checkable=True, checked=True,
                                 triggered=lambda: self._set_mode(MODE_KEEP))
@@ -144,6 +212,10 @@ class MainWindow(QMainWindow):
         tb.addAction(QAction("◀ 前", self, shortcut="PgUp", triggered=lambda: self.go(self.page - 1)))
         tb.addAction(QAction("次 ▶", self, shortcut="PgDown", triggered=lambda: self.go(self.page + 1)))
         tb.addSeparator()
+        tb.addAction(QAction("拡大", self, shortcut=QKeySequence.StandardKey.ZoomIn, triggered=self.view.zoom_in))
+        tb.addAction(QAction("縮小", self, shortcut=QKeySequence.StandardKey.ZoomOut, triggered=self.view.zoom_out))
+        tb.addAction(QAction("全体", self, shortcut="Ctrl+0", triggered=self.view.fit))
+        tb.addSeparator()
         self.act_must_hide = QAction("必ず隠す語…", self, triggered=self.edit_must_hide)
         tb.addAction(self.act_must_hide)
         self.act_export = QAction("書き出す…", self, shortcut="Ctrl+S", triggered=self.choose_export)
@@ -151,6 +223,53 @@ class MainWindow(QMainWindow):
 
     def _set_mode(self, mode):
         self.view.mode = mode
+
+    def fit_to_toolbars(self) -> None:
+        """起動したとき、ボタンが全部見える幅にする（画面に入る大きさまで）。"""
+        need = max(tb.sizeHint().width() for tb in self.findChildren(QToolBar)) + 24
+        w, h = max(1000, need), 900
+        screen = self.screen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            w, h = min(w, avail.width()), min(h, avail.height())
+        self.resize(w, h)
+
+    # --- 事件類型（大分類）と書類の種類 ---
+
+    def _fill_case_box(self) -> None:
+        current = self.case_box.currentData()
+        self.case_box.clear()
+        self.case_box.addItem(ALL_CASES, None)
+        for g in ordered_categories(self.catalog, self.settings.value(ORDER_KEY, [])):
+            self.case_box.addItem(g.name, g.id)
+        i = self.case_box.findData(current)
+        self.case_box.setCurrentIndex(max(i, 0))
+
+    def _fill_doc_box(self) -> None:
+        """書類の種類の一覧を、選んでいる事件類型の書類にしぼる。選んでいた書類が一覧になければ「自動」に戻す。"""
+        current = self.doc_box.currentData()
+        self.doc_box.clear()
+        self.doc_box.addItem(AUTO_DOC, None)
+        for doc_id in self.catalog.docs_for(self.case_box.currentData()):
+            self.doc_box.addItem(self.catalog.doc(doc_id).name, doc_id)
+        self.doc_box.view().setMinimumWidth(self.doc_box.view().sizeHintForColumn(0) + 32)
+        i = self.doc_box.findData(current)
+        self.doc_box.setCurrentIndex(max(i, 0))
+
+    def _case_changed(self) -> None:
+        """事件類型を変えたら、書類の一覧をしぼり、開いているファイルはすぐ選び直す（手の四角は残る）。"""
+        self._fill_doc_box()
+        self.reselect()
+
+    def edit_order(self) -> None:
+        dlg = OrderDialog(ordered_categories(self.catalog, self.settings.value(ORDER_KEY, [])), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.set_category_order(dlg.order())
+
+    def set_category_order(self, order: list[str]) -> None:
+        self.settings.setValue(ORDER_KEY, list(order))
+        self.settings.sync()
+        self._fill_case_box()
 
     # --- 読み込み ---
 
@@ -169,7 +288,7 @@ class MainWindow(QMainWindow):
                                 self.case_box.currentData(), list(self.must_hide), self.ocr_engine), work_dir)
 
     def _set_busy(self, busy: bool):
-        for w in (self.act_open, self.act_export, self.act_reselect, self.act_must_hide,
+        for w in (self.act_open, self.act_export, self.act_reselect, self.act_must_hide, self.act_order,
                   self.doc_box, self.case_box):
             w.setEnabled(not busy)
 

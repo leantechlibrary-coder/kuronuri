@@ -2,6 +2,8 @@
 
 残す行
 - 表題（1ページ目の上のほうの短い行で、書類の名前らしいもの）
+- 1ページ目のいちばん大きい字の行（ほかの行よりはっきり大きく、短いもの。表題として扱う。
+  住所などの欄の行は残さず、中の氏名などは白抜きの中で黒く塗る）
 - 日付・金額のある行
 - 本文の段落（条項・番号付きの項目、かなの混ざった長めの行）
 - その書類の種類で必ず書かれる項目（data/doc_types.json）の行。見出しだけの短い行は次の行も残す
@@ -73,6 +75,8 @@ SENTENCE_MIN_KANA = 6
 
 BODY_MIN_CHARS = 12
 TITLE_MAX_CHARS = 25
+# いちばん大きい字を表題とみるのは、ページの字のふつうの高さ（中央値）よりこれだけ大きいときだけ
+LARGEST_RATIO = 1.3
 LABEL_MAX_CHARS = 10
 
 
@@ -126,6 +130,51 @@ def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: t
     return any(k in n for k in keys) or (bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:]))
 
 
+def _char_height(line: Line) -> float:
+    hs = sorted(b[3] - b[1] for b in line.char_boxes) or [line.height]
+    return hs[len(hs) // 2]
+
+
+def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:
+    """1ページ目で、字がいちばん大きい行（の番号）。ほかの行よりはっきり大きく、短い行だけ。
+
+    文字の層で表題の言葉が拾えない書類（「ご案内」「確認書」以外の名前、スキャンで読み違えた表題）でも
+    表題を残すため。大きさが同じくらいなら（はっきり大きくなければ）何も返さない。
+    """
+    if page.index != 0 or len(lines) < 2:
+        return set()
+    hs = [_char_height(ln) for ln in lines]
+    top = max(hs)
+    usual = sorted(hs)[len(hs) // 2]
+    if usual <= 0 or top < usual * LARGEST_RATIO:
+        return set()
+    return {i for i, (ln, h) in enumerate(zip(lines, hs))
+            if h >= top * 0.9 and 3 <= len(ln.norm) <= TITLE_MAX_CHARS and not _looks_like_seal(ln, lines)}
+
+
+RE_SEAL = re.compile(r"(?:之印|印|㊞)$")
+
+
+def _looks_like_seal(line: Line, lines: list[Line]) -> bool:
+    """印影（角印・丸印）をOCRで読んだらしい行か。印は字が大きく、四角か縦長にまとまるので、表題と取り違えやすい。
+
+    横書きの表題は横に長い（幅が高さの1.5倍以上）。それより四角い行、「〜之印」で終わる行、
+    ほかの行と重なる行（OCRが印の字を重なった何行かに読む）は表題とみない。
+    """
+    x0, y0, x1, y1 = line.bbox
+    if (x1 - x0) < (y1 - y0) * 1.5 or RE_SEAL.search(line.norm):
+        return True
+    for other in lines:
+        if other is line:
+            continue
+        a0, b0, a1, b1 = other.bbox
+        dx = min(x1, a1) - max(x0, a0)
+        dy = min(y1, b1) - max(y0, b0)
+        if dx > 0 and dy > (y1 - y0) * 0.2:
+            return True
+    return False
+
+
 def is_body(line: Line) -> bool:
     n = line.norm
     if RE_CLAUSE.search(n):
@@ -136,6 +185,7 @@ def is_body(line: Line) -> bool:
 def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
                all_titles: tuple[str, ...] = ()) -> list[Pick]:
     picks: dict[int, str] = {}
+    largest = largest_text_lines(lines, page)
 
     def put(i: int, reason: str):
         picks.setdefault(i, reason)
@@ -149,6 +199,8 @@ def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
             continue
         if is_title(line, page, doc_type, all_titles):
             put(i, "表題")
+        elif i in largest:
+            put(i, "表題（いちばん大きい字）")
         if RE_DATE.search(n):
             put(i, "日付")
         if RE_AMOUNT.search(n):

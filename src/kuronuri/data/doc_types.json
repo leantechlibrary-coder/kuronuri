@@ -88,6 +88,13 @@
       "sources": ["courts_roudou_tokyo", "courts_chingin", "shiga_joken"]
     }
   ],
+  "categories": [
+    {"id": "g_kinsen", "name": "金銭・契約", "case_types": ["baibai", "kashikin", "yuzuriuke", "ukeoi", "dosan"]},
+    {"id": "g_fudosan", "name": "不動産", "case_types": ["shoyuken_akewatashi", "chintai_akewatashi", "toki"]},
+    {"id": "g_kotsujiko", "name": "交通事故", "case_types": ["kotsujiko"]},
+    {"id": "g_kaji", "name": "家事", "case_types": ["rikon_konpi", "isan_bunkatsu"]},
+    {"id": "g_rodo", "name": "労働", "case_types": ["rodo"]}
+  ],
   "doc_types": [
     {
       "id": "kinsen_shohi",

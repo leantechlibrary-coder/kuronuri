@@ -1,4 +1,8 @@
-"""事件類型と書類の種類の一覧（data/doc_types.json）を読む。"""
+"""事件類型と書類の種類の一覧（data/doc_types.json）を読む。
+
+事件類型は大分類（categories：金銭・契約、不動産、交通事故、家事、労働）にまとめて画面で選ぶ。
+大分類の書類は、その中の事件類型の書類を合わせたもの（同じ書類が二つの大分類に入ってもよい）。
+"""
 
 from __future__ import annotations
 
@@ -38,16 +42,38 @@ class CaseType:
 
 
 @dataclass(frozen=True)
+class Category:
+    id: str
+    name: str
+    case_types: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Catalog:
     case_types: tuple[CaseType, ...]
     doc_types: tuple[DocType, ...]
     sources: dict
+    categories: tuple[Category, ...] = ()
 
     def doc(self, doc_id: str | None) -> DocType | None:
         return next((d for d in self.doc_types if d.id == doc_id), None)
 
     def case(self, case_id: str | None) -> CaseType | None:
         return next((c for c in self.case_types if c.id == case_id), None)
+
+    def category(self, cat_id: str | None) -> Category | None:
+        return next((g for g in self.categories if g.id == cat_id), None)
+
+    def docs_for(self, group_id: str | None) -> tuple[str, ...]:
+        """大分類か事件類型の id の書類（一覧の順）。None なら全部。知らない id は空。"""
+        if group_id is None:
+            return tuple(d.id for d in self.doc_types)
+        g = self.category(group_id)
+        if g is not None:
+            want = {x for cid in g.case_types for x in self.case(cid).documents}
+            return tuple(d.id for d in self.doc_types if d.id in want)
+        c = self.case(group_id)
+        return c.documents if c else ()
 
 
 def _norm(s: str) -> str:
@@ -69,7 +95,16 @@ def parse(data: dict) -> Catalog:
         if unknown:
             raise ValueError(f"事件類型 {c['id']} に知らない書類があります: {unknown}")
         cases.append(CaseType(c["id"], c["name"], c["book"], tuple(c["documents"]), tuple(c.get("sources", []))))
-    return Catalog(tuple(cases), tuple(docs), dict(data.get("sources", {})))
+    case_ids = {c.id for c in cases}
+    cats = []
+    for g in data.get("categories", []):
+        unknown = [x for x in g["case_types"] if x not in case_ids]
+        if unknown:
+            raise ValueError(f"大分類 {g['id']} に知らない事件類型があります: {unknown}")
+        if g["id"] in case_ids or g["id"] in ids:
+            raise ValueError(f"大分類の id {g['id']} が事件類型か書類の id と同じです")
+        cats.append(Category(g["id"], g["name"], tuple(g["case_types"])))
+    return Catalog(tuple(cases), tuple(docs), dict(data.get("sources", {})), tuple(cats))
 
 
 @lru_cache(maxsize=1)
@@ -89,13 +124,12 @@ def classify(head_text: str, catalog: Catalog | None = None, case_id: str | None
     当たったものを優先する（領収書の但し書きの「金銭消費貸借」より、表題の「領収書」を取る）。
     同じ長さの言葉で当たった種類が二つ以上あるとき（「請求書」は請求書にも催告書にもある）は、
     body_text（1ページ目の文字）に、その種類の必ず書かれる項目がいくつ当たるかで決める。
-    それも同じなら、case_id の事件類型によく出る書類を先にする。
+    それも同じなら、case_id の大分類か事件類型によく出る書類を先にする。
     """
     catalog = catalog or load()
     lines = [ln for ln in (_norm(x) for x in head_text.splitlines()) if ln] or [_norm(head_text)]
     body = _norm(body_text)
-    case = catalog.case(case_id)
-    in_case = set(case.documents) if case else set()
+    in_case = set(catalog.docs_for(case_id)) if case_id else set()
     scored: list[tuple[int, DocType]] = []
     for d in catalog.doc_types:
         best = None
