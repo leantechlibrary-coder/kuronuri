@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import threading
 import traceback
 from datetime import date
 from pathlib import Path
@@ -15,7 +16,7 @@ from PyQt6.QtWidgets import (
     QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QToolBar, QVBoxLayout, QWidget,
 )
 
-from ..core import doctypes, document, export, history, word
+from ..core import doctypes, document, export, history, warmup, word
 from ..core.detect import DictionaryError
 from ..core.document import Analysis
 from ..core.ocr_engine import ModelsNotReady, OcrEngine, check_models, default_models_dir
@@ -48,6 +49,9 @@ def ordered_categories(catalog, order) -> list:
     return out
 
 
+CANCELLED = "読み込みをやめました。"
+
+
 def make_ocr_engine():
     """OCRのモデルがあれば使う。なければ None（スキャンのページは手で囲む）。"""
     try:
@@ -75,21 +79,37 @@ class Loaded:
 
 class Loader(QObject):
     progress = pyqtSignal(int, int)
-    done = pyqtSignal(int, object, str)  # (読み込みの番号, Loaded か None, エラーの文)
+    first = pyqtSignal(int, object)  # (読み込みの番号, 1ページ目だけ読んだ Loaded)。残りはまだ読んでいる
+    done = pyqtSignal(int, object, str)  # (読み込みの番号, 全部読んだ Loaded か None, エラーの文)
 
-    def __init__(self, token: int, path: Path, work_dir: Path, doc_type_id, case_id, must_hide, ocr_engine):
+    def __init__(self, token: int, path: Path, work_dir: Path, doc_type_id, case_id, must_hide, ocr_engine,
+                 cache: document.OcrCache | None = None):
         super().__init__()
         self.token, self.path, self.work_dir = token, path, work_dir
         self.doc_type_id, self.case_id = doc_type_id, case_id
         self.must_hide, self.ocr_engine = must_hide, ocr_engine
+        self.cache = cache
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        """次のページを読む前にやめる（画面を閉じるとき）。"""
+        self._cancel.set()
 
     def run(self):
         try:
             # Wordの変換もこのスレッドで行う（画面を止めない）
             pdf_path = word.to_pdf(self.path, self.work_dir) if word.is_word(self.path) else self.path
-            pdf = document.open_document(pdf_path, self.ocr_engine, lambda i, n: self.progress.emit(i, n))
-            analysis = document.analyze(pdf, self.doc_type_id, self.case_id, self.must_hide)
-            self.done.emit(self.token, Loaded(self.path, pdf_path, analysis), "")
+            for pdf in document.read_stages(pdf_path, self.ocr_engine, lambda i, n: self.progress.emit(i, n),
+                                            cache=self.cache, cancelled=self._cancel.is_set):
+                # 1ページ目だけのときも全部のときも、同じ事件類型・書類の種類で選ぶ。全部読んだら選び直す
+                # （名前は書類全体で探すので、2ページ目以降で見つかった名前が1ページ目でも黒くなる）
+                analysis = document.analyze(pdf, self.doc_type_id, self.case_id, self.must_hide)
+                if document.is_complete(pdf):
+                    self.done.emit(self.token, Loaded(self.path, pdf_path, analysis), "")
+                else:
+                    self.first.emit(self.token, Loaded(self.path, pdf_path, analysis))
+        except document.Cancelled:
+            self.done.emit(self.token, None, CANCELLED)
         except (PdfError, word.WordError, DictionaryError) as e:
             self.done.emit(self.token, None, str(e))
         except Exception as e:
@@ -157,6 +177,10 @@ class MainWindow(QMainWindow):
         self._loader = None
         self._load_token = 0
         self._work_dir: Path | None = None  # Wordから変換したPDFを置く一時フォルダ
+        self._partial_token: int | None = None  # 1ページ目だけ見せている読み込みの番号
+        self._reading: tuple[int, int] | None = None  # 1ページ目を見せたあと、残りを読んでいる（読んだ数, 全部）
+        self.ocr_cache = document.OcrCache()  # 開いている間だけ、読んだ結果を覚える（ディスクには残さない）
+        warmup.warm_up(self.ocr_engine)  # モデルと辞書を裏で先に読んでおく（最初のファイルの待ちを減らす）
 
         self.history = history.History()  # 開いているファイルの「元に戻す・やり直し」
         self.view = PageView()
@@ -353,12 +377,14 @@ class MainWindow(QMainWindow):
         self._load_token += 1
         work_dir = Path(tempfile.mkdtemp(prefix="kuronuri-work-"))
         self._run_loader(Loader(self._load_token, Path(path), work_dir, self.doc_box.currentData(),
-                                self.case_box.currentData(), list(self.must_hide), self.ocr_engine), work_dir)
+                                self.case_box.currentData(), list(self.must_hide), self.ocr_engine,
+                                self.ocr_cache), work_dir)
 
     def _set_busy(self, busy: bool):
         for w in (self.act_open, self.act_export, self.act_reselect, self.act_must_hide, self.act_order,
                   self.doc_box, self.case_box):
             w.setEnabled(not busy)
+        self.view.editable = not busy  # 読んでいる間は四角を描けない（読み終えたら選び直すため）
         self._update_undo()
 
     def _run_loader(self, loader: Loader, work_dir: Path):
@@ -368,6 +394,9 @@ class MainWindow(QMainWindow):
         dlg.setMinimumDuration(300)
         loader.progress.connect(lambda i, n: (dlg.setMaximum(n), dlg.setValue(i),
                                               dlg.setLabelText(f"{n}ページ中{i + 1}ページ目を読んでいます")))
+        loader.progress.connect(self._progress)
+        loader.first.connect(dlg.close)
+        loader.first.connect(lambda token, res: self._first_page(token, res, work_dir))
         thread = QThread(self)
         loader.moveToThread(thread)
         thread.started.connect(loader.run)
@@ -383,20 +412,74 @@ class MainWindow(QMainWindow):
         if self._thread is not None:
             self._thread.deleteLater()
         self._thread = self._loader = None
+        self._reading = None
         self._set_busy(False)
+        self._update_status()
+
+    def _progress(self, i: int, n: int) -> None:
+        if self._reading is not None:
+            self._reading = (i, n)
+            self._update_status()
+
+    def _first_page(self, token: int, res: Loaded, work_dir: Path) -> None:
+        """1ページ目を読んだらすぐ見せる。残りのページは裏で読み続け、読み終えるまで書き出せない。"""
+        if token != self._load_token:
+            return
+        if self._switch_to(res, work_dir):
+            self._reading = (1, len(res.analysis.plans))
+            self._partial_token = token
+            self.go(0)
 
     def _loaded(self, token: int, res: Loaded | None, err: str, work_dir: Path):
+        partial = self._partial_token == token
+        self._partial_token = None
         if token != self._load_token or res is None:
-            shutil.rmtree(work_dir, ignore_errors=True)
-            if token == self._load_token:
+            if partial:
+                # 1ページ目だけ見せていたファイルは、途中で失敗したら閉じる（読み終えていないものを残さない）
+                self._unload()
+            else:
+                shutil.rmtree(work_dir, ignore_errors=True)
+            if token == self._load_token and err != CANCELLED:
                 QMessageBox.warning(self, APP_TITLE, err or "読み込めませんでした。")
             return
+        if partial:
+            # 全部読んだ結果に入れ替える（同じページ・同じ拡大のまま）。読み終える前の状態には戻れないようにする
+            self.analysis = res.analysis
+            self.history.clear()
+            self._update_undo()
+            self._notify_no_ocr(res)
+            self.view.refresh(self.analysis.plans[self.page])
+            self._update_status()
+            return
+        if self._switch_to(res, work_dir):
+            self.go(0)
+
+    def _notify_no_ocr(self, res: Loaded) -> None:
+        if self.ocr_engine is None and any(p.source == "none" for p in res.analysis.pdf.pages):
+            QMessageBox.information(self, APP_TITLE, "文字の層がないページがありますが、OCRが入っていないので、"
+                                    "そのページは自動で選べません。見せる所を手で囲んでください。")
+
+    def _unload(self) -> None:
+        """開いているファイルを閉じて、何も開いていない画面に戻す。"""
+        if self._doc is not None:
+            self._doc.close()
+            self._doc = None
+        self._clean_work_dir()
+        self.analysis = self.src_pdf = self.src_name = None
+        self.history.clear()
+        self._update_undo()
+        self.setWindowTitle(APP_TITLE)
+        self.view.clear()
+        self._update_status()
+
+    def _switch_to(self, res: Loaded, work_dir: Path) -> bool:
+        """読んだファイルに切り替える。開けなければ前のファイルのまま（False）。"""
         try:
             doc = open_pdf(res.src_pdf)
         except PdfError as e:
             shutil.rmtree(work_dir, ignore_errors=True)
             QMessageBox.warning(self, APP_TITLE, str(e))
-            return
+            return False
         # ここで初めて新しいファイルに切り替える（失敗したときは前のファイルのまま）
         if self._doc is not None:
             self._doc.close()
@@ -407,10 +490,9 @@ class MainWindow(QMainWindow):
         self.history.clear()  # 前のファイルの「元に戻す」は持ち越さない
         self._flash = ""
         self._sel = (self.case_box.currentData(), self.doc_box.currentData())
-        if self.ocr_engine is None and any(p.source == "none" for p in res.analysis.pdf.pages):
-            QMessageBox.information(self, APP_TITLE, "文字の層がないページがありますが、OCRが入っていないので、"
-                                    "そのページは自動で選べません。見せる所を手で囲んでください。")
-        self.go(0)
+        if document.is_complete(res.analysis.pdf):
+            self._notify_no_ocr(res)
+        return True
 
     def _clean_work_dir(self):
         if self._work_dir is not None:
@@ -419,6 +501,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         if self._thread is not None:
+            if self._loader is not None:
+                self._loader.cancel()  # 残りのページは読まずにやめる（今読んでいるページは読み終える）
             self._thread.wait()  # 読み込みの途中で閉じても落ちないようにする
         if self._doc is not None:
             self._doc.close()
@@ -448,7 +532,11 @@ class MainWindow(QMainWindow):
         review = [p.index + 1 for p in a.plans if p.notes]
         msg = (f"{len(a.plans)}ページ中{self.page + 1}ページ目　書類の種類：{kind}　"
                f"このページの白抜き{len(plan.keeps)}か所・黒塗り{len(plan.blacks)}か所")
-        if review:
+        if self._reading is not None:
+            i, n = self._reading
+            msg = (f"{len(a.plans)}ページ中{self.page + 1}ページ目　残りのページを読んでいます（{min(i + 1, n)}/{n}）。"
+                   "読み終わるまで書き出せません")
+        elif review:
             msg += f"　見たほうがよいページ：{', '.join(map(str, review))}"
         if self._flash:
             msg = self._flash + "　" + msg
@@ -459,7 +547,7 @@ class MainWindow(QMainWindow):
 
     def reselect(self, record: bool = True):
         a = self.analysis
-        if not a:
+        if not a or self._thread is not None:
             return
         before = self._state() if record else None
         doc_id = self.doc_box.currentData()
@@ -501,6 +589,10 @@ class MainWindow(QMainWindow):
 
     def export_to(self, dest: Path, quiet: bool = False) -> bool:
         if not self.analysis or self._thread is not None:
+            return False
+        if not document.is_complete(self.analysis.pdf):
+            # 読み終えていないページ（全部黒）を書き出さない。全部のページで名前を探し終えるまで1ページ目も確かでない
+            QMessageBox.warning(self, APP_TITLE, "まだ全部のページを読み終えていないので、書き出せません。")
             return False
         if dest.suffix.lower() != ".pdf":
             dest = dest.with_suffix(".pdf")

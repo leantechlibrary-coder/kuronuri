@@ -174,6 +174,58 @@ def red_ratio(img) -> float:
     return float(red.mean())
 
 
+PENDING = "pending"  # kuronuri：1ページ目を先に見せる間、まだ読んでいないページ
+PENDING_NOTE = "まだ読んでいます。読み終わるまで、このページは全部黒のままで、書き出せません"
+
+
+def pending_page(page, index: int) -> PageText:
+    """まだ読んでいないページ（kuronuri）。文字がないので白抜きは1つもできず、全部黒のまま。"""
+    rect = page.rect
+    return PageText(index, rect.width, rect.height, [], PENDING, [PENDING_NOTE])
+
+
+def is_complete(pdf: PdfDoc) -> bool:
+    """全部のページを読み終えたか（kuronuri）。読み終えていなければ書き出さない。"""
+    return all(p.source != PENDING for p in pdf.pages)
+
+
+def read_page(page, index: int, ocr_engine=None, ocr_dpi: int = OCR_DPI) -> PageText:
+    """1ページを読む（kuronuri：read_pdf の中身を1ページずつ呼べるようにしたもの。中身は変えていない）。"""
+    rect = page.rect
+    chars = _text_layer_chars(page)
+    reasons: list[str] = []
+    source = "text"
+    layer_text = "".join(c.text for c in chars)
+    if needs_ocr(layer_text) and ocr_engine is None:
+        # kuronuri：OCRが使えなくても止めない（そのページは手で囲んでもらう）
+        source = "none"
+        reasons.append("文字の層がなく、OCRも使えないので、自動では選べません。見せる所を手で囲んでください。"
+                       "このページでは氏名や「必ず隠す語」も見つけられないので、囲んだ所は自分で確かめてください")
+    elif needs_ocr(layer_text):
+        img = render(page, ocr_dpi)
+        layer = chars
+        chars, low = _ocr_chars(img, ocr_engine, ocr_dpi)
+        mostly_bad = _readable(layer_text) < _visible(layer_text) * MIN_READABLE_RATIO
+        garbled = mostly_bad and _visible(layer_text) >= MIN_TEXT_CHARS
+        if _visible(layer_text) and not mostly_bad:
+            chars += layer  # 少しだけある文字の層も、見落とさないよう一緒に調べる
+        source = "ocr"
+        if not _visible("".join(c.text for c in chars)):
+            reasons.append("OCRで文字を読めませんでした（手書き・写真だけのページか、白紙かもしれません）")
+        elif low:
+            reasons.append(f"OCRで読めない・読みにくい行が{low}行あります（手書きの署名や印影かもしれません）")
+        if garbled:
+            reasons.append("文字の層が文字化けしていたので、OCRで読みました")
+        if red_ratio(img) > RED_RATIO:
+            reasons.append("赤い印（印影）があるかもしれません")
+    else:
+        if page.get_images(full=False):
+            reasons.append("画像（写真・印影・署名など）が入っています。画像の中の文字は確かめていません")
+        if red_ratio(render(page, 50)) > RED_RATIO:
+            reasons.append("赤い印（印影）があるかもしれません")
+    return PageText(index, rect.width, rect.height, chars, source, reasons)
+
+
 def read_pdf(
     path: Path,
     ocr_engine=None,
@@ -187,39 +239,7 @@ def read_pdf(
         for i, page in enumerate(doc):
             if progress:
                 progress(i, doc.page_count)
-            rect = page.rect
-            chars = _text_layer_chars(page)
-            reasons: list[str] = []
-            source = "text"
-            layer_text = "".join(c.text for c in chars)
-            if needs_ocr(layer_text) and ocr_engine is None:
-                # kuronuri：OCRが使えなくても止めない（そのページは手で囲んでもらう）
-                source = "none"
-                reasons.append("文字の層がなく、OCRも使えないので、自動では選べません。見せる所を手で囲んでください。"
-                               "このページでは氏名や「必ず隠す語」も見つけられないので、囲んだ所は自分で確かめてください")
-            elif needs_ocr(layer_text):
-                img = render(page, ocr_dpi)
-                layer = chars
-                chars, low = _ocr_chars(img, ocr_engine, ocr_dpi)
-                mostly_bad = _readable(layer_text) < _visible(layer_text) * MIN_READABLE_RATIO
-                garbled = mostly_bad and _visible(layer_text) >= MIN_TEXT_CHARS
-                if _visible(layer_text) and not mostly_bad:
-                    chars += layer  # 少しだけある文字の層も、見落とさないよう一緒に調べる
-                source = "ocr"
-                if not _visible("".join(c.text for c in chars)):
-                    reasons.append("OCRで文字を読めませんでした（手書き・写真だけのページか、白紙かもしれません）")
-                elif low:
-                    reasons.append(f"OCRで読めない・読みにくい行が{low}行あります（手書きの署名や印影かもしれません）")
-                if garbled:
-                    reasons.append("文字の層が文字化けしていたので、OCRで読みました")
-                if red_ratio(img) > RED_RATIO:
-                    reasons.append("赤い印（印影）があるかもしれません")
-            else:
-                if page.get_images(full=False):
-                    reasons.append("画像（写真・印影・署名など）が入っています。画像の中の文字は確かめていません")
-                if red_ratio(render(page, 50)) > RED_RATIO:
-                    reasons.append("赤い印（印影）があるかもしれません")
-            pages.append(PageText(i, rect.width, rect.height, chars, source, reasons))
+            pages.append(read_page(page, i, ocr_engine, ocr_dpi))
         if progress:
             progress(doc.page_count, doc.page_count)
         return PdfDoc(Path(path), pages)

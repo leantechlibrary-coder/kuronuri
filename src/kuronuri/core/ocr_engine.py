@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import math
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -423,10 +424,18 @@ class OcrEngine:
         self.models_dir = Path(models_dir) if models_dir else default_models_dir()
         self.expected_hashes = expected_hashes
         self._det = self._rec = None
+        self._lock = threading.Lock()  # 起動時の先読み（warmup）と読み込みが同時に呼んでも1回だけ読む
+
+    def load(self) -> None:
+        """モデルを読む（もう読んであれば何もしない）。起動したらすぐ裏で呼んでおくと、最初のファイルが速い。"""
+        self._load()
 
     def _load(self):
-        if self._det is not None:
-            return
+        with self._lock:
+            if self._det is None:
+                self._load_models()
+
+    def _load_models(self):
         check_models(self.models_dir, self.expected_hashes)
         det_dir, rec_dir = self.models_dir / DET_MODEL, self.models_dir / REC_MODEL
         self.det_cfg = DetConfig.from_yaml(load_yaml(det_dir / "inference.yml"))

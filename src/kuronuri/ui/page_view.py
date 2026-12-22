@@ -52,6 +52,7 @@ class PageView(QGraphicsView):
         self.scene().addItem(self._pix)
         self.plan: PagePlan | None = None
         self.mode = MODE_KEEP
+        self.editable = True  # False のあいだは見るだけ（拡大・移動はできる。四角は描けない・消せない）
         self._drag_start: QPointF | None = None
         self._drag_now: QPointF | None = None
         # 直している四角：（四角、つかんだ辺 "l" "r" "t" "b" の組み合わせ、押した所（シーン）、押した所（画面）、元の四角）
@@ -72,6 +73,14 @@ class PageView(QGraphicsView):
         self._pix.setScale(72.0 / DISPLAY_DPI)
         self.scene().setSceneRect(QRectF(0, 0, plan.width, plan.height))
         self.fit()
+        self.viewport().update()
+
+    def clear(self) -> None:
+        """何も表示しない（開いていたファイルを閉じたとき）。"""
+        self.plan = None
+        self._resizing = None
+        self._drag_start = self._drag_now = None
+        self._pix.setPixmap(QPixmap())
         self.viewport().update()
 
     def refresh(self, plan: PagePlan) -> None:
@@ -148,6 +157,8 @@ class PageView(QGraphicsView):
 
     def mousePressEvent(self, e):
         if self.plan is None:
+            return
+        if not self.editable and e.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
             return
         if e.button() == Qt.MouseButton.LeftButton:
             p = self._scene_point(e)

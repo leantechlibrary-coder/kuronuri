@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from . import autoselect, doctypes, redact
 from .doctypes import DocType
 from .layout import lines_of
-from .pdf_text import PdfDoc, read_pdf
+from .pdf_text import OCR_DPI, PageText, PdfDoc, open_pdf, pending_page, read_page, read_pdf
+from .pdf_text import is_complete  # noqa: F401  書き出す前に全部読み終えたか確かめる（画面から使う）
 from .plan import AUTO, Box, PagePlan
 
 
@@ -40,6 +43,86 @@ def first_page_text(pdf: PdfDoc) -> str:
 
 def open_document(path: Path, ocr_engine=None, progress: Callable[[int, int], None] | None = None) -> PdfDoc:
     return read_pdf(Path(path), ocr_engine=ocr_engine, progress=progress)
+
+
+class Cancelled(Exception):
+    """読み込みを途中でやめた（画面を閉じたときなど）。"""
+
+
+class OcrCache:
+    """読んだ結果を、アプリを開いている間だけメモリに覚えておく（同じファイルをもう一度開いたらOCRし直さない）。
+
+    ディスクには何も書かない。覚えるのは最後まで読み終えたものだけ（1ページ目だけ読んだものは覚えない）。
+    同じファイルかどうかは中身（SHA-256）で見る。名前が同じでも中身が違えば読み直す。
+    OCRなしで読んだもの（読めないページ）は、OCRありのときには使わない。古いものから忘れる。
+    """
+
+    def __init__(self, max_files: int = 10):
+        self.max_files = max_files
+        self._items: OrderedDict[tuple, tuple[PageText, ...]] = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    @staticmethod
+    def key(path: Path, ocr: bool, ocr_dpi: int) -> tuple:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+        return (h.hexdigest(), ocr, ocr_dpi)
+
+    def get(self, key: tuple) -> list[PageText] | None:
+        pages = self._items.get(key)
+        if pages is None:
+            return None
+        self._items.move_to_end(key)
+        return list(pages)
+
+    def put(self, key: tuple, pages: list[PageText]) -> None:
+        self._items[key] = tuple(pages)
+        self._items.move_to_end(key)
+        while len(self._items) > self.max_files:
+            self._items.popitem(last=False)
+
+
+def read_stages(path: Path, ocr_engine=None, progress: Callable[[int, int], None] | None = None,
+                cache: OcrCache | None = None, cancelled: Callable[[], bool] = lambda: False,
+                ocr_dpi: int = OCR_DPI) -> Iterator[PdfDoc]:
+    """PDFを読み、まず1ページ目だけ読んだもの（残りは「まだ読んでいない」ページ）を、次に全部読んだものを返す。
+
+    1ページだけのファイルや、覚えている（cache にある）ファイルは、全部読んだもの1つだけを返す。
+    まだ読んでいないページは文字がないので、自動の白抜きは1つもできない（全部黒）。is_complete で見分ける。
+    cancelled() が真になったら、次のページを読む前に Cancelled を投げる。
+    """
+    path = Path(path)
+    key = OcrCache.key(path, ocr_engine is not None, ocr_dpi) if cache is not None else None
+    if key is not None:
+        hit = cache.get(key)
+        if hit is not None:
+            if progress:
+                progress(len(hit), len(hit))
+            yield PdfDoc(path, hit)
+            return
+    doc = open_pdf(path)
+    try:
+        n = doc.page_count
+        pages: list[PageText] = []
+        for i in range(n):
+            if cancelled():
+                raise Cancelled()
+            if progress:
+                progress(i, n)
+            pages.append(read_page(doc[i], i, ocr_engine, ocr_dpi))
+            if i == 0 and n > 1:
+                yield PdfDoc(path, pages + [pending_page(doc[j], j) for j in range(1, n)])
+        if progress:
+            progress(n, n)
+    finally:
+        doc.close()
+    if key is not None:
+        cache.put(key, pages)
+    yield PdfDoc(path, list(pages))
 
 
 def auto_plan(pdf: PdfDoc, doc_type: DocType | None, must_hide: list[str] | None = None,
