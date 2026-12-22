@@ -121,3 +121,13 @@ def test_sokatsuhyo_is_a_traffic_accident_document():
                                                        (60, 190, "合計　450,000円", 12, 0)])
     a = document.analyze(PdfDoc(path=None, pages=[page]), None, "g_kotsujiko", [])
     assert a.doc_type is not None and "損害賠償額総括表" in a.doc_type.title_keywords
+
+
+def test_spaced_title_stays_black_without_dictionary(monkeypatch):
+    """辞書が読めないときは、字間のあいた字を表題とみない（黒のまま）。"""
+    from kuronuri.core import namesplit
+
+    monkeypatch.setattr(namesplit, "_tokenizer", lambda: None)
+    page = _page(_spaced(146, 55, "領収書", 31, 72) + BODY)
+    assert autoselect.spaced_title_groups(lines_of(page), page) == []
+    assert "表題（字間のあいた字）" not in _keeps(page).values()

@@ -59,12 +59,13 @@ class PdfDoc:
         return [p.index for p in self.pages if p.reasons]
 
 
-def open_pdf(path: Path):
-    """PyMuPDFで開く。壊れたPDF・パスワード付きは PdfError。"""
+def open_pdf(path: Path, data: bytes | None = None):
+    """PyMuPDFで開く。壊れたPDF・パスワード付きは PdfError。
+    data を渡したら、ファイルではなくその中身から開く（kuronuri：読んだ中身と覚える中身をそろえるため）。"""
     import pymupdf
 
     try:
-        doc = pymupdf.open(str(path))
+        doc = pymupdf.open(stream=data, filetype="pdf") if data is not None else pymupdf.open(str(path))
     except Exception as e:
         raise PdfError("PDFを開けませんでした。壊れているか、PDFではないようです。") from e
     if doc.needs_pass or doc.is_encrypted:

@@ -11,7 +11,7 @@ from typing import Callable, Iterator
 from . import autoselect, doctypes, redact
 from .doctypes import DocType
 from .layout import lines_of
-from .pdf_text import OCR_DPI, PageText, PdfDoc, open_pdf, pending_page, read_page, read_pdf
+from .pdf_text import OCR_DPI, PageText, PdfDoc, PdfError, open_pdf, pending_page, read_page, read_pdf
 from .pdf_text import is_complete  # noqa: F401  書き出す前に全部読み終えたか確かめる（画面から使う）
 from .plan import AUTO, Box, PagePlan
 
@@ -65,12 +65,8 @@ class OcrCache:
         return len(self._items)
 
     @staticmethod
-    def key(path: Path, ocr: bool, ocr_dpi: int) -> tuple:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for block in iter(lambda: f.read(1 << 20), b""):
-                h.update(block)
-        return (h.hexdigest(), ocr, ocr_dpi)
+    def key(data: bytes, ocr: bool, ocr_dpi: int) -> tuple:
+        return (hashlib.sha256(data).hexdigest(), ocr, ocr_dpi)
 
     def get(self, key: tuple) -> list[PageText] | None:
         pages = self._items.get(key)
@@ -96,15 +92,22 @@ def read_stages(path: Path, ocr_engine=None, progress: Callable[[int, int], None
     cancelled() が真になったら、次のページを読む前に Cancelled を投げる。
     """
     path = Path(path)
-    key = OcrCache.key(path, ocr_engine is not None, ocr_dpi) if cache is not None else None
-    if key is not None:
+    key = data = None
+    if cache is not None:
+        # 中身は1回だけ読み、その中身で覚え、その中身から開く（読む間にファイルが変わっても食い違わない）
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            raise PdfError("ファイルを読めませんでした。ほかのアプリで開いていないか、場所が変わっていないか"
+                           "確かめてください。") from e
+        key = OcrCache.key(data, ocr_engine is not None, ocr_dpi)
         hit = cache.get(key)
         if hit is not None:
             if progress:
                 progress(len(hit), len(hit))
             yield PdfDoc(path, hit)
             return
-    doc = open_pdf(path)
+    doc = open_pdf(path, data)
     try:
         n = doc.page_count
         pages: list[PageText] = []

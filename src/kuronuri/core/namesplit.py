@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 import threading
-from functools import lru_cache
 from typing import Protocol
 
 _SPACE_RE = re.compile(r"[ 　]+")
@@ -73,11 +72,17 @@ _TOKENIZER_LOCK = threading.Lock()
 
 def _tokenizer():
     """辞書（SudachiPy）。起動時の先読み（warmup）と読み込みが同時に呼んでも1回だけ読む。"""
+    global _TOKENIZER
     with _TOKENIZER_LOCK:
-        return _load_tokenizer()
+        if _TOKENIZER is None:
+            # 読めたときだけ覚える（一度読めなかったら、次に呼んだときにもう一度読む）
+            _TOKENIZER = _load_tokenizer()
+        return _TOKENIZER
 
 
-@lru_cache(maxsize=1)
+_TOKENIZER = None
+
+
 def _load_tokenizer():
     try:
         from sudachipy import Dictionary, SplitMode

@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 from ..core import doctypes, document, export, history, warmup, word
 from ..core.detect import DictionaryError
 from ..core.document import Analysis
-from ..core.ocr_engine import ModelsNotReady, OcrEngine, check_models, default_models_dir
+from ..core.ocr_engine import ModelsNotReady, OcrEngine, OcrResultError, check_models, default_models_dir
 from ..core.pdf_text import PdfError, open_pdf, render
 from .page_view import DISPLAY_DPI, MODE_BLACK, MODE_KEEP, PageView
 
@@ -110,7 +110,7 @@ class Loader(QObject):
                     self.first.emit(self.token, Loaded(self.path, pdf_path, analysis))
         except document.Cancelled:
             self.done.emit(self.token, None, CANCELLED)
-        except (PdfError, word.WordError, DictionaryError) as e:
+        except (PdfError, word.WordError, DictionaryError, ModelsNotReady, OcrResultError) as e:
             self.done.emit(self.token, None, str(e))
         except Exception as e:
             traceback.print_exc()
@@ -392,9 +392,18 @@ class MainWindow(QMainWindow):
         dlg.setWindowTitle(APP_TITLE)
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumDuration(300)
-        loader.progress.connect(lambda i, n: (dlg.setMaximum(n), dlg.setValue(i),
-                                              dlg.setLabelText(f"{n}ページ中{i + 1}ページ目を読んでいます")))
+        shown_first = {"yes": False}
+
+        def to_dialog(i: int, n: int) -> None:
+            # 1ページ目を見せたら、読み込みの画面にはもう送らない（setValue で閉じた画面がまた出るため）
+            if not shown_first["yes"]:
+                dlg.setMaximum(n)
+                dlg.setValue(i)
+                dlg.setLabelText(f"{n}ページ中{i + 1}ページ目を読んでいます")
+
+        loader.progress.connect(to_dialog)
         loader.progress.connect(self._progress)
+        loader.first.connect(lambda *_: shown_first.__setitem__("yes", True))
         loader.first.connect(dlg.close)
         loader.first.connect(lambda token, res: self._first_page(token, res, work_dir))
         thread = QThread(self)

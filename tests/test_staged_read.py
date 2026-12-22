@@ -194,3 +194,25 @@ def test_names_found_on_later_pages_black_page_one_only_after_the_full_read(tmp_
     late = document.analyze(full, None, None, []).plans[0].blacks
     assert not document.is_complete(first) and document.is_complete(full)
     assert len(late) > len(early)
+
+
+def test_dictionary_is_tried_again_after_a_failure(monkeypatch):
+    """辞書が一度読めなくても覚えず、次に呼んだときにもう一度読む（先読みで一度失敗しても止まりっぱなしにしない）。"""
+    tries = []
+
+    def load():
+        tries.append(1)
+        return None if len(tries) == 1 else "辞書"
+
+    monkeypatch.setattr(namesplit, "_TOKENIZER", None)
+    monkeypatch.setattr(namesplit, "_load_tokenizer", load)
+    assert namesplit._tokenizer() is None
+    assert namesplit._tokenizer() == "辞書"
+    assert namesplit._tokenizer() == "辞書" and len(tries) == 2
+
+
+def test_unreadable_file_gives_a_plain_message(tmp_path):
+    from kuronuri.core.pdf_text import PdfError
+
+    with pytest.raises(PdfError):
+        list(document.read_stages(tmp_path / "ない.pdf", None, cache=document.OcrCache()))

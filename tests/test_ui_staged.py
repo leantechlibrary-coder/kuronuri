@@ -12,20 +12,29 @@ from kuronuri.ui.main_window import MainWindow
 
 
 class GatedOcr:
-    """1ページ目はすぐ読み、2ページ目からは gate が開くまで待つOCR（読んでいる途中の画面を確かめるため）。"""
+    """1ページ目はすぐ読み、2ページ目からは gate が開くまで待つOCR（読んでいる途中の画面を確かめるため）。
+    first_delay：1ページ目にかける秒数。fail_on：その回で OcrResultError を出す。"""
 
-    def __init__(self):
+    def __init__(self, first_delay: float = 0.0, fail_on: int | None = None):
         self.inner = make_tiny_ocr()
         self.gate = threading.Event()
         self.calls = 0
+        self.first_delay = first_delay
+        self.fail_on = fail_on
 
     def load(self):
         self.inner.load()
 
     def recognize(self, image, page_no=None):
         self.calls += 1
+        if self.calls == 1 and self.first_delay:
+            threading.Event().wait(self.first_delay)
         if self.calls > 1:
             assert self.gate.wait(20)
+        if self.calls == self.fail_on:
+            from kuronuri.core.ocr_engine import OcrResultError
+
+            raise OcrResultError("架空の失敗")
         return self.inner.recognize(image, page_no)
 
 
@@ -122,14 +131,58 @@ def test_same_file_opens_without_ocr_the_second_time(qtbot, scan3):
     assert [p.text for p in win.analysis.pdf.pages] == first_texts
 
 
-def test_closing_while_reading_stops_soon(qtbot, scan3):
+def test_closing_while_reading_stops_soon(qtbot, scan3, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a))
     eng = GatedOcr()
     win = MainWindow(ocr_engine=eng)
     qtbot.addWidget(win)
     win.load(scan3)
     qtbot.waitUntil(lambda: _first_shown(win), timeout=20000)
-    win._loader.cancel()  # 閉じるときと同じ（次のページを読む前にやめる）
-    eng.gate.set()  # 今読んでいるページは読み終える
-    win.close()
+    threading.Timer(0.3, eng.gate.set).start()  # 閉じたあとで、今読んでいるページを読み終えさせる
+    win.close()  # 閉じる側がやめる合図を出してから待つ
     assert win._thread is None or win._thread.isFinished()
     assert eng.calls <= 2  # 3ページ目は読まずにやめる
+    qtbot.wait(100)
+    assert warned == []  # やめたことは知らせない（閉じたのは利用者）
+
+
+def test_progress_dialog_does_not_come_back_over_page_one(qtbot, scan3):
+    """1ページ目が遅くても（読み込みの画面が出ても）、1ページ目を見せたら画面は閉じたままにする。"""
+    from PyQt6.QtWidgets import QProgressDialog
+
+    eng = GatedOcr(first_delay=0.6)
+    win = MainWindow(ocr_engine=eng)
+    qtbot.addWidget(win)
+    try:
+        win.load(scan3)
+        qtbot.waitUntil(lambda: _first_shown(win), timeout=20000)
+        qtbot.wait(500)
+        assert not any(d.isVisible() for d in win.findChildren(QProgressDialog))
+    finally:
+        eng.gate.set()
+    qtbot.waitUntil(lambda: win._thread is None, timeout=30000)
+    assert not any(d.isVisible() for d in win.findChildren(QProgressDialog))
+
+
+def test_failure_after_page_one_closes_the_file(qtbot, scan3, tmp_path, monkeypatch):
+    """1ページ目を見せたあとで読めなくなったら、そのファイルは閉じる（読み終えていないものを残さない）。"""
+    from PyQt6.QtWidgets import QMessageBox
+
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2] if len(a) > 2 else a))
+    eng = GatedOcr(fail_on=2)
+    win = MainWindow(ocr_engine=eng)
+    qtbot.addWidget(win)
+    win.load(scan3)
+    qtbot.waitUntil(lambda: _first_shown(win), timeout=20000)
+    work_dir = win._work_dir
+    eng.gate.set()
+    qtbot.waitUntil(lambda: win._thread is None, timeout=30000)
+    assert win.analysis is None and win.view.plan is None
+    assert warned and "架空の失敗" in str(warned[0])  # OCRの失敗の文をそのまま知らせる
+    out = tmp_path / "o.pdf"
+    assert not win.export_to(out, quiet=True) and not out.exists()
+    assert work_dir is None or not work_dir.exists()
