@@ -27,7 +27,10 @@ def head_text(pdf: PdfDoc) -> str:
     if not pdf.pages:
         return ""
     p = pdf.pages[0]
-    return "\n".join(ln.text for ln in lines_of(p) if ln.bbox[1] <= p.height * 0.35)
+    lines = lines_of(p)
+    head = [ln.text for ln in lines if ln.bbox[1] <= p.height * 0.35]
+    # 字間のあいた表題は1字ずつの行に分かれているので、つないだ形も足す（「領\n収\n書」では当たらない）
+    return "\n".join(head + autoselect.spaced_titles(lines, p))
 
 
 def first_page_text(pdf: PdfDoc) -> str:

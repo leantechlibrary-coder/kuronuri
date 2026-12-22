@@ -41,7 +41,8 @@ RE_AMOUNT = re.compile(
 RE_AMOUNT_SPAN = re.compile(r"[¥￥]\s*[\d,]+|金?[\d,]+(?:万[\d,]*)?(?:円|万円|千円)")
 RE_CLAUSE = re.compile(r"^(?:第\d+条|第[" + _KANJI_NUM + r"]+条|\(\d+\)|（\d+）|\d+[.．、)]|[①-⑳]|[" + _KANJI_NUM + r"]+[、.．])")
 RE_KANA = re.compile(r"[ぁ-ゖ]")
-TITLE_TAIL = re.compile(r"(?:書|証|証書|契約|通知|明細|証明|目録|覚書|合意書|請書|報告)$")
+# 「〜表」（総括表・一覧表・計算表など）も表題。ただし「代表」「発表」「公表」で終わる行は表題でない
+TITLE_TAIL = re.compile(r"(?:書|証|証書|契約|通知|明細|証明|目録|覚書|合意書|請書|報告|(?<![代発公])表)$")
 
 # 個人の情報が書かれる欄。自動では残さない（白抜きの中で黒くし損ねても漏れないように）
 RE_PERSONAL_FIELD = re.compile(
@@ -138,7 +139,7 @@ def _char_height(line: Line) -> float:
 
 # 表題らしい終わり方（いちばん大きい字を表題とみるとき。is_title の TITLE_TAIL より広い）
 RE_TITLE_LIKE_TAIL = re.compile(
-    r"(?:書|証|票|簿|表|録|状|届|帳|明細|通知|案内|知らせ|報告|一覧|目録|カード|契約|証明|記録|メモ|"
+    r"(?:書|証|票|簿|(?<![代発公])表|録|状|届|帳|明細|通知|案内|知らせ|報告|一覧|目録|カード|契約|証明|記録|メモ|"
     r"お願い|ご挨拶|ご連絡|お詫び)$")
 
 
@@ -180,6 +181,79 @@ def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:
             and not _looks_like_seal(ln, lines) and _title_like(ln.norm)}
 
 
+# 字間のあいた表題（「領　収　書」）。OCRは字の間が広いと1字ずつ別の行に読むので、つないで表題か確かめる
+SPACED_MAX_CHARS = 2  # 1つの行が2字までなら、字間のあいた表題の1字とみる
+SPACED_MAX_GAP = 5.0  # 字の間は字の高さの5倍まで
+SPACED_HEIGHT_RATIO = 0.75  # 字の高さがこの割合より違えば別の字
+SPACED_CENTER_TOL = 0.3  # 縦の真ん中のずれは字の高さの3割まで
+
+
+def _same_row(a: Line, b: Line) -> bool:
+    ha, hb = _char_height(a), _char_height(b)
+    if min(ha, hb) <= 0 or min(ha, hb) < max(ha, hb) * SPACED_HEIGHT_RATIO:
+        return False
+    ca, cb = (a.bbox[1] + a.bbox[3]) / 2, (b.bbox[1] + b.bbox[3]) / 2
+    return abs(ca - cb) <= max(ha, hb) * SPACED_CENTER_TOL
+
+
+def spaced_title_groups(lines: list[Line], page: PageText) -> list[list[int]]:
+    """1ページ目の上のほう（上35%）で、同じ高さに同じ大きさで並ぶ1〜2字の行のまとまりのうち、
+    つなぐと表題になるもの（行の番号を左から順に）。
+
+    つないだ字が表題らしい終わり方（書・証・表など）をし、人名・屋号らしい語がなく（_title_like）、
+    欄の見出し（「氏　名」「住　所」）でないときだけ。名前を字間をあけて書いたものは表題にしない。
+    同じ高さにほかの長い行が挟まっていたら、そこで切る。
+    """
+    if page.index != 0:
+        return []
+    limit = page.height * 0.35
+    short = [i for i, ln in enumerate(lines)
+             if 1 <= len(ln.norm) <= SPACED_MAX_CHARS and ln.bbox[1] <= limit]
+    used: set[int] = set()
+    out: list[list[int]] = []
+    for i in short:
+        if i in used:
+            continue
+        row = sorted((j for j in range(len(lines)) if _same_row(lines[i], lines[j])),
+                     key=lambda j: lines[j].bbox[0])
+        group: list[int] = []
+        for j in row:
+            ln = lines[j]
+            if j in used or len(ln.norm) > SPACED_MAX_CHARS or ln.bbox[1] > limit:
+                if len(group) >= 2:
+                    out.append(group)
+                group = []
+                continue
+            if group:
+                prev = lines[group[-1]]
+                gap = ln.bbox[0] - prev.bbox[2]
+                if gap < 0 or gap > SPACED_MAX_GAP * max(_char_height(prev), _char_height(ln)):
+                    if len(group) >= 2:
+                        out.append(group)
+                    group = []
+            group.append(j)
+        if len(group) >= 2:
+            out.append(group)
+        for g in out:
+            used.update(g)
+        used.add(i)
+    return [g for g in out if _spaced_title_ok(lines, g)]
+
+
+def _spaced_title_ok(lines: list[Line], group: list[int]) -> bool:
+    joined = "".join(lines[i].norm for i in group)
+    if not 2 <= len(joined) <= TITLE_MAX_CHARS:
+        return False
+    if RE_PERSONAL_FIELD.search(joined) or RE_PARTY_HEAD.search(joined) or RE_SEAL.search(joined):
+        return False
+    return _title_like(joined)
+
+
+def spaced_titles(lines: list[Line], page: PageText) -> list[str]:
+    """字間のあいた表題をつないだ文字（書類の種類を当てるのに使う）。"""
+    return ["".join(lines[i].norm for i in g) for g in spaced_title_groups(lines, page)]
+
+
 RE_SEAL = re.compile(r"(?:之印|印|㊞)$")
 
 
@@ -214,6 +288,7 @@ def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
                all_titles: tuple[str, ...] = ()) -> list[Pick]:
     picks: dict[int, str] = {}
     largest = largest_text_lines(lines, page)
+    spaced = {i for g in spaced_title_groups(lines, page) for i in g}
 
     def put(i: int, reason: str):
         picks.setdefault(i, reason)
@@ -229,6 +304,8 @@ def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
             put(i, "表題")
         elif i in largest:
             put(i, "表題（いちばん大きい字）")
+        elif i in spaced:
+            put(i, "表題（字間のあいた字）")
         if RE_DATE.search(n):
             put(i, "日付")
         if RE_AMOUNT.search(n):
