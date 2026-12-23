@@ -6,13 +6,12 @@ import hashlib
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable
 
 from . import autoselect, doctypes, redact
 from .doctypes import DocType
 from .layout import lines_of
-from .pdf_text import OCR_DPI, PageText, PdfDoc, PdfError, open_pdf, pending_page, read_page, read_pdf
-from .pdf_text import is_complete  # noqa: F401  書き出す前に全部読み終えたか確かめる（画面から使う）
+from .pdf_text import OCR_DPI, PageText, PdfDoc, PdfError, open_pdf, read_page, read_pdf
 from .plan import AUTO, Box, PagePlan
 
 
@@ -52,7 +51,7 @@ class Cancelled(Exception):
 class OcrCache:
     """読んだ結果を、アプリを開いている間だけメモリに覚えておく（同じファイルをもう一度開いたらOCRし直さない）。
 
-    ディスクには何も書かない。覚えるのは最後まで読み終えたものだけ（1ページ目だけ読んだものは覚えない）。
+    ディスクには何も書かない。覚えるのは最後まで読み終えたものだけ（途中でやめたものは覚えない）。
     同じファイルかどうかは中身（SHA-256）で見る。名前が同じでも中身が違えば読み直す。
     OCRなしで読んだもの（読めないページ）は、OCRありのときには使わない。古いものから忘れる。
     """
@@ -82,14 +81,11 @@ class OcrCache:
             self._items.popitem(last=False)
 
 
-def read_stages(path: Path, ocr_engine=None, progress: Callable[[int, int], None] | None = None,
-                cache: OcrCache | None = None, cancelled: Callable[[], bool] = lambda: False,
-                ocr_dpi: int = OCR_DPI) -> Iterator[PdfDoc]:
-    """PDFを読み、まず1ページ目だけ読んだもの（残りは「まだ読んでいない」ページ）を、次に全部読んだものを返す。
-
-    1ページだけのファイルや、覚えている（cache にある）ファイルは、全部読んだもの1つだけを返す。
-    まだ読んでいないページは文字がないので、自動の白抜きは1つもできない（全部黒）。is_complete で見分ける。
-    cancelled() が真になったら、次のページを読む前に Cancelled を投げる。
+def read_document(path: Path, ocr_engine=None, progress: Callable[[int, int], None] | None = None,
+                  cache: OcrCache | None = None, cancelled: Callable[[], bool] = lambda: False,
+                  ocr_dpi: int = OCR_DPI) -> PdfDoc:
+    """PDFを全部のページまで読む。覚えている（cache にある）ファイルは読み直さない。
+    cancelled() が真になったら、次のページを読む前に Cancelled を投げる（読み終えていないものは返さない）。
     """
     path = Path(path)
     key = data = None
@@ -105,8 +101,7 @@ def read_stages(path: Path, ocr_engine=None, progress: Callable[[int, int], None
         if hit is not None:
             if progress:
                 progress(len(hit), len(hit))
-            yield PdfDoc(path, hit)
-            return
+            return PdfDoc(path, hit)
     doc = open_pdf(path, data)
     try:
         n = doc.page_count
@@ -117,15 +112,13 @@ def read_stages(path: Path, ocr_engine=None, progress: Callable[[int, int], None
             if progress:
                 progress(i, n)
             pages.append(read_page(doc[i], i, ocr_engine, ocr_dpi))
-            if i == 0 and n > 1:
-                yield PdfDoc(path, pages + [pending_page(doc[j], j) for j in range(1, n)])
         if progress:
             progress(n, n)
     finally:
         doc.close()
     if key is not None:
         cache.put(key, pages)
-    yield PdfDoc(path, list(pages))
+    return PdfDoc(path, list(pages))
 
 
 def auto_plan(pdf: PdfDoc, doc_type: DocType | None, must_hide: list[str] | None = None,

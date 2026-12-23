@@ -175,21 +175,6 @@ def red_ratio(img) -> float:
     return float(red.mean())
 
 
-PENDING = "pending"  # kuronuri：1ページ目を先に見せる間、まだ読んでいないページ
-PENDING_NOTE = "まだ読んでいます。読み終わるまで、このページは全部黒のままで、書き出せません"
-
-
-def pending_page(page, index: int) -> PageText:
-    """まだ読んでいないページ（kuronuri）。文字がないので白抜きは1つもできず、全部黒のまま。"""
-    rect = page.rect
-    return PageText(index, rect.width, rect.height, [], PENDING, [PENDING_NOTE])
-
-
-def is_complete(pdf: PdfDoc) -> bool:
-    """全部のページを読み終えたか（kuronuri）。読み終えていなければ書き出さない。"""
-    return all(p.source != PENDING for p in pdf.pages)
-
-
 def read_page(page, index: int, ocr_engine=None, ocr_dpi: int = OCR_DPI) -> PageText:
     """1ページを読む（kuronuri：read_pdf の中身を1ページずつ呼べるようにしたもの。中身は変えていない）。"""
     rect = page.rect
