@@ -127,9 +127,9 @@ def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: t
 
     1ページ目は、書類の種類が決まっていればその種類の表題の言葉で見る。2ページ目からは、何通かまとめた
     スキャンの2通目が別の種類のこともあるので、どの種類の表題の言葉でも見る（書類の種類は1ページ目で決まる）。
-    ただし2ページ目からは、表題の言葉で終わる行だけにし、読点・句点のある文の行と、人名・屋号らしい語
-    （辞書の固有名詞、辞書にない語）のある行は表題にしない（続きのページの本文・欄の見出し・署名欄を
-    表題と取り違えない）。
+    どのページでも、人名・屋号らしい語（辞書の固有名詞、辞書にない語）のある行は表題にしない（中の名前が
+    黒くならず見えてしまうため。辞書が読めなければ表題にしない）。2ページ目からは、表題の言葉で終わる行だけにし、
+    読点・句点のある文の行も表題にしない（続きのページの本文・欄の見出し・署名欄を表題と取り違えない）。
     """
     n = line.norm
     if not n or len(n) > TITLE_MAX_CHARS:
@@ -139,7 +139,8 @@ def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: t
     tail = bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:])
     if page.index == 0:
         keys = doc_type.title_keywords if doc_type else all_titles
-        return any(k in n for k in keys) or tail
+        # 1ページ目も、人名・屋号らしい語のある行（「汐見商店請求書」）は表題にしない（2026-12-23 Opuさん「黒くします」）
+        return (any(k in n for k in keys) or tail) and not _has_name_like_word(n)
     # 2ページ目から：表題の言葉で終わる行だけ（「振込先」「ご請求金額　5万円」のような欄の見出しは表題にしない）
     if "、" in n or "。" in n:
         return False

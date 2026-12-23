@@ -73,8 +73,9 @@ def default_export_path(src: Path, today: date | None = None) -> Path:
 class Loaded:
     """読み込みの結果。成功したときだけ画面に入れる。"""
 
-    def __init__(self, src_name: Path, src_pdf: Path, analysis: Analysis):
+    def __init__(self, src_name: Path, src_pdf: Path, analysis: Analysis, from_cache: bool = False):
         self.src_name, self.src_pdf, self.analysis = src_name, src_pdf, analysis
+        self.from_cache = from_cache  # 前に読んだ結果を使った（読み直していない）
 
 
 class Loader(QObject):
@@ -99,10 +100,18 @@ class Loader(QObject):
             # Wordの変換もこのスレッドで行う（画面を止めない）
             pdf_path = word.to_pdf(self.path, self.work_dir) if word.is_word(self.path) else self.path
             # 全部のページを読み終えてから見せる（読んでいる間は「3/10ページ」のような進み具合だけ）
-            pdf = document.read_document(pdf_path, self.ocr_engine, lambda i, n: self.progress.emit(i, n),
+            seen: list[tuple[int, int]] = []
+
+            def progress(i: int, n: int) -> None:
+                seen.append((i, n))
+                self.progress.emit(i, n)
+
+            pdf = document.read_document(pdf_path, self.ocr_engine, progress,
                                          cache=self.cache, cancelled=self._cancel.is_set)
+            # 覚えた結果を使ったときは、最初の知らせが「全部読んだ」になる（1ページずつの知らせがない）
+            from_cache = bool(seen) and seen[0][0] == seen[0][1]
             analysis = document.analyze(pdf, self.doc_type_id, self.case_id, self.must_hide)
-            self.done.emit(self.token, Loaded(self.path, pdf_path, analysis), "")
+            self.done.emit(self.token, Loaded(self.path, pdf_path, analysis, from_cache), "")
         except document.Cancelled:
             self.done.emit(self.token, None, CANCELLED)
         except (PdfError, word.WordError, DictionaryError, ModelsNotReady, OcrResultError) as e:
@@ -382,12 +391,22 @@ class MainWindow(QMainWindow):
         self._update_undo()
 
     def _run_loader(self, loader: Loader, work_dir: Path):
-        dlg = QProgressDialog("読み込んでいます…", None, 0, 0, self)
+        dlg = QProgressDialog("読み込んでいます…", None, 0, 1, self)  # 0〜0 だと setValue(0) ですぐ閉じた扱いになる
         dlg.setWindowTitle(APP_TITLE)
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumDuration(300)
-        loader.progress.connect(lambda i, n: (dlg.setMaximum(n), dlg.setValue(i),
-                                              dlg.setLabelText(f"読んでいます（{min(i + 1, n)}/{n}ページ）")))
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)  # 読み込みのたびに新しく作るので、閉じたら消す
+        dlg.setValue(0)  # 0.3秒たっても終わらなければ出す（Wordの変換の間も「読み込んでいます…」を出す）
+
+        def show_progress(i: int, n: int) -> None:
+            text = f"読んでいます（{min(i + 1, n)}/{n}ページ）"
+            dlg.setMaximum(n)
+            dlg.setValue(i)
+            dlg.setLabelText(text)
+            # 読み込みの画面が見えないときのために、下の欄にも出す
+            self.statusBar().showMessage(f"{loader.path.name}：{text}")
+
+        loader.progress.connect(show_progress)
         thread = QThread(self)
         loader.moveToThread(thread)
         thread.started.connect(loader.run)
@@ -428,7 +447,7 @@ class MainWindow(QMainWindow):
         self.src_name, self.src_pdf, self.analysis = res.src_name, res.src_pdf, res.analysis
         self.setWindowTitle(f"{APP_TITLE} - {self.src_name.name}")
         self.history.clear()  # 前のファイルの「元に戻す」は持ち越さない
-        self._flash = ""
+        self._flash = "前に読んだファイルなので、読み直さずに開きました。" if res.from_cache else ""
         self._sel = (self.case_box.currentData(), self.doc_box.currentData())
         if self.ocr_engine is None and any(p.source == "none" for p in res.analysis.pdf.pages):
             QMessageBox.information(self, APP_TITLE, "文字の層がないページがありますが、OCRが入っていないので、"

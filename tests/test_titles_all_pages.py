@@ -105,3 +105,17 @@ def test_bundle_of_documents_keeps_each_title(tmp_path):
     a = document.analyze(document.open_document(pdf), None, None, [])
     for plan, title in zip(a.plans, ("借用書", "領収書", "請求書")):
         assert any(b.reason.startswith("表題") for b in plan.keeps), title
+
+
+def test_first_page_title_with_a_shop_or_person_name_stays_black():
+    """2026-12-23 Opuさん「黒くします」: 1ページ目も、名前や屋号を含む表題の行は表題にしない（中の名前が黒くならないため）。"""
+    for text in ("汐見商店請求書", "山田太郎の陳述書", "鷺沼里美　連帯保証人"):
+        page = _page([(200, 60, text, 20, 0)] + BODY)
+        assert not autoselect.is_title(lines_of(page)[0], page, None, _all_titles()), text
+        assert not _keeps(page, None, _all_titles()).get(lines_of(page)[0].norm, "").startswith("表題"), text
+
+
+def test_first_page_titles_without_names_are_still_kept():
+    for text in ("請求書", "金銭消費貸借契約書", "領収書", "全部事項証明書", "損害賠償額総括表", "通知書"):
+        page = _page([(200, 60, text, 20, 0)] + BODY)
+        assert autoselect.is_title(lines_of(page)[0], page, None, _all_titles()), text

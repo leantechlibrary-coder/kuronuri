@@ -122,3 +122,32 @@ def test_closing_removes_the_work_folder_of_the_file_being_read(qtbot, scan3):
     assert not work_dir.exists()
     qtbot.wait(100)
     assert win.analysis is None  # 閉じたあとに届いた結果は使わない
+
+
+def test_progress_is_shown_in_the_status_bar_for_every_file(qtbot, scan3, tmp_path):
+    """読んでいる間は、下の欄にも「読んでいます（2/3ページ）」を出す（2つ目のファイルでも）。"""
+    other = make_pdf(tmp_path / "other.pdf", [LOAN_LINES[:5]] * 3, scanned=True)
+    win = MainWindow(ocr_engine=GatedOcr())
+    qtbot.addWidget(win)
+    for f in (scan3, other):
+        eng = GatedOcr()
+        win.ocr_engine = eng
+        win.load(f)
+        qtbot.waitUntil(lambda: eng.calls >= 2, timeout=20000)
+        qtbot.waitUntil(lambda: "読んでいます（2/3ページ）" in win.statusBar().currentMessage(), timeout=5000)
+        eng.gate.set()
+        qtbot.waitUntil(lambda: win._thread is None, timeout=30000)
+
+
+def test_reopened_file_says_it_was_not_read_again(qtbot, scan3):
+    """同じファイルを開き直すと、覚えた結果ですぐ開く（進み具合は出ない）ので、そう知らせる。"""
+    eng = GatedOcr()
+    eng.gate.set()
+    win = MainWindow(ocr_engine=eng)
+    qtbot.addWidget(win)
+    win.load(scan3)
+    qtbot.waitUntil(lambda: win.analysis is not None and win._thread is None, timeout=30000)
+    assert "読み直さず" not in win.statusBar().currentMessage()
+    win.load(scan3)
+    qtbot.waitUntil(lambda: win._thread is None and win._load_token == 2, timeout=30000)
+    qtbot.waitUntil(lambda: "読み直さず" in win.statusBar().currentMessage(), timeout=5000)
