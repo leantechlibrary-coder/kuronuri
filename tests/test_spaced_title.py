@@ -76,11 +76,12 @@ def test_far_apart_letters_are_not_joined():
     assert autoselect.spaced_title_groups(lines_of(page), page) == []
 
 
-def test_spaced_title_only_on_first_page_top():
+def test_spaced_title_only_at_page_top():
     low = _page(_spaced(146, 500, "領収書", 31, 72) + BODY)
     assert autoselect.spaced_title_groups(lines_of(low), low) == []
+    # 2ページ目からも探す（何通かまとめたスキャンの2通目の表題）
     second = _page(_spaced(146, 55, "領収書", 31, 72) + BODY, index=1)
-    assert autoselect.spaced_title_groups(lines_of(second), second) == []
+    assert len(autoselect.spaced_title_groups(lines_of(second), second)) == 1
 
 
 def test_spaced_personal_field_label_is_not_a_title():

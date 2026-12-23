@@ -133,10 +133,12 @@ def test_square_large_line_is_seal_like():
     assert not autoselect._looks_like_seal(wide, [sq, wide])
 
 
-def test_largest_lines_helper_ignores_later_pages(tmp_path):
+def test_largest_lines_helper_looks_at_later_pages_too(tmp_path):
+    # 2026-12-23 Opuさん「1だけ作って」（表題を全ページで探す）: 何通かまとめたスキャンの2通目の表題も残す
     pdf = document.open_document(make_pdf(tmp_path / "e.pdf", [TITLE_LINES[1:], TITLE_LINES]))
     page = pdf.pages[1]
-    assert autoselect.largest_text_lines(lines_of(page), page) == set()
+    lines = lines_of(page)
+    assert [lines[i].norm for i in autoselect.largest_text_lines(lines, page)] == ["ご案内"]
 
 
 def test_seal_like_large_text_is_not_title(tmp_path):

@@ -1,8 +1,8 @@
 """自動の白抜き：どの行をAIに見せるかを、PCの中だけで決める（外には何も送らない）。
 
 残す行
-- 表題（1ページ目の上のほうの短い行で、書類の名前らしいもの）
-- 1ページ目の上のほうのいちばん大きい字の行（ほかの行よりはっきり大きく、短く、表題らしい終わり方のもの。
+- 表題（どのページでも上のほうの短い行。何通かまとめたスキャンの2通目からの表題もで、書類の名前らしいもの）
+- ページの上のほうのいちばん大きい字の行（ほかの行よりはっきり大きく、短く、表題らしい終わり方のもの。
   人名・屋号らしい語（辞書の固有名詞や辞書にない語）がある行、住所などの欄の行、印影らしい行は残さない。
   中の氏名などは白抜きの中で黒く塗る）
 - 日付・金額のある行
@@ -123,13 +123,27 @@ def is_personal_field(line: Line) -> bool:
 
 
 def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: tuple[str, ...]) -> bool:
+    """どのページでも、上35%の短い行で、表題の言葉があるか表題らしい終わり方（書・証・表など）をする行。
+
+    1ページ目は、書類の種類が決まっていればその種類の表題の言葉で見る。2ページ目からは、何通かまとめた
+    スキャンの2通目が別の種類のこともあるので、どの種類の表題の言葉でも見る（書類の種類は1ページ目で決まる）。
+    ただし2ページ目からは、表題の言葉で終わる行だけにし、読点・句点のある文の行は表題にしない
+    （続きのページの本文や欄の見出しを表題と取り違えない）。
+    """
     n = line.norm
-    if page.index != 0 or not n or len(n) > TITLE_MAX_CHARS:
+    if not n or len(n) > TITLE_MAX_CHARS:
         return False
     if line.bbox[1] > page.height * 0.35:
         return False
-    keys = doc_type.title_keywords if doc_type else all_titles
-    return any(k in n for k in keys) or (bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:]))
+    tail = bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:])
+    if page.index == 0:
+        keys = doc_type.title_keywords if doc_type else all_titles
+        return any(k in n for k in keys) or tail
+    # 2ページ目から：表題の言葉で終わる行だけ（「振込先」「ご請求金額　5万円」のような欄の見出しは表題にしない）
+    if "、" in n or "。" in n:
+        return False
+    keys = tuple(all_titles) + (doc_type.title_keywords if doc_type else ())
+    return any(n.endswith(k) for k in keys) or tail
 
 
 def _char_height(line: Line) -> float:
@@ -163,13 +177,13 @@ def _title_like(n: str) -> bool:
 
 
 def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:
-    """1ページ目の上のほう（上35%）で、字がいちばん大きい行（の番号）。ほかの行よりはっきり大きく、短く、
+    """ページの上のほう（上35%）で、字がいちばん大きい行（の番号）。ほかの行よりはっきり大きく、短く、
     表題らしい行だけ（_title_like）。
 
     文字の層で表題の言葉が拾えない書類（「ご案内」など一覧にない名前）でも表題を残すため。
     大きさが同じくらいなら（はっきり大きくなければ）何も返さない。大きく書いた名前や屋号は残さない。
     """
-    if page.index != 0 or len(lines) < 2:
+    if len(lines) < 2:
         return set()
     hs = [_char_height(ln) for ln in lines]
     top = max(hs)
@@ -197,15 +211,13 @@ def _same_row(a: Line, b: Line) -> bool:
 
 
 def spaced_title_groups(lines: list[Line], page: PageText) -> list[list[int]]:
-    """1ページ目の上のほう（上35%）で、同じ高さに同じ大きさで並ぶ1〜2字の行のまとまりのうち、
+    """ページの上のほう（上35%）で、同じ高さに同じ大きさで並ぶ1〜2字の行のまとまりのうち、
     つなぐと表題になるもの（行の番号を左から順に）。
 
     つないだ字が表題らしい終わり方（書・証・表など）をし、人名・屋号らしい語がなく（_title_like）、
     欄の見出し（「氏　名」「住　所」）でないときだけ。名前を字間をあけて書いたものは表題にしない。
     同じ高さにほかの長い行が挟まっていたら、そこで切る。
     """
-    if page.index != 0:
-        return []
     limit = page.height * 0.35
     short = [i for i, ln in enumerate(lines)
              if 1 <= len(ln.norm) <= SPACED_MAX_CHARS and ln.bbox[1] <= limit]
