@@ -106,3 +106,19 @@ def test_ocr_failure_message_is_shown(qtbot, scan3, monkeypatch):
     qtbot.wait(50)
     assert win.analysis is None
     assert warned and "架空の失敗" in str(warned[0])
+
+
+def test_closing_removes_the_work_folder_of_the_file_being_read(qtbot, scan3):
+    """読んでいる途中で閉じたら、読んでいたファイルの一時フォルダ（WordならPDFにしたもの）を残さない。"""
+    eng = GatedOcr()
+    win = MainWindow(ocr_engine=eng)
+    qtbot.addWidget(win)
+    win.load(scan3)
+    qtbot.waitUntil(lambda: eng.calls >= 2, timeout=20000)
+    work_dir = win._loader.work_dir
+    assert work_dir.exists()
+    threading.Timer(0.3, eng.gate.set).start()
+    win.close()
+    assert not work_dir.exists()
+    qtbot.wait(100)
+    assert win.analysis is None  # 閉じたあとに届いた結果は使わない

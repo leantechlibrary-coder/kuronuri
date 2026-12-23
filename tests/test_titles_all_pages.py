@@ -66,6 +66,34 @@ def test_field_labels_with_title_words_on_later_pages_are_not_titles():
         assert not autoselect.is_title(lines_of(page)[0], page, None, _all_titles()), text
 
 
+def test_name_before_a_title_word_on_later_pages_stays_black(tmp_path):
+    """「鷺沼里美　連帯保証人」のように、名前のあとに表題の言葉（保証人・振込・通帳など）が来る行は、
+    2ページ目からも表題にしない（中の名前は黒く塗る決まりに当たらないため、表題にすると見えてしまう）。"""
+    for text in ("鷺沼里美　連帯保証人", "鷺沼康平　出勤簿", "汐見商店　振込", "鷺沼里美　通帳", "汐見商店請求書"):
+        page = _page([(60, 60, text, 12, 0)] + BODY, index=1)
+        assert not autoselect.is_title(lines_of(page)[0], page, None, _all_titles()), text
+    pdf = make_pdf(tmp_path / "g.pdf", [
+        [(230, 70, "借用書", 22), (60, 160, "私は、令和6年4月1日、金100万円を借り受けました。", 11)],
+        [(60, 60, "鷺沼里美　連帯保証人", 12), (60, 160, "上記の債務を連帯して保証します。", 11)],
+    ])
+    plan = document.analyze(document.open_document(pdf), None, None, []).plans[1]
+    assert not any(b.reason.startswith("表題") for b in plan.keeps)
+
+
+def test_titles_on_later_pages_without_names_are_kept():
+    for text in ("請求書", "レシート", "登記事項証明書", "損害賠償額総括表", "普通預金通帳", "交通事故証明書"):
+        page = _page([(60, 60, text, 12, 0)] + BODY, index=1)
+        assert autoselect.is_title(lines_of(page)[0], page, None, _all_titles()), text
+
+
+def test_later_page_titles_stay_black_without_dictionary(monkeypatch):
+    from kuronuri.core import namesplit
+
+    monkeypatch.setattr(namesplit, "_tokenizer", lambda: None)
+    page = _page([(60, 60, "請求書", 12, 0)] + BODY, index=1)
+    assert not autoselect.is_title(lines_of(page)[0], page, None, _all_titles())
+
+
 def test_bundle_of_documents_keeps_each_title(tmp_path):
     """借用書・領収書・請求書の3通を1つにしたPDF。どの表題も白く残り、名前は黒い。"""
     pdf = make_pdf(tmp_path / "b.pdf", [

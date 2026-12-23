@@ -127,8 +127,9 @@ def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: t
 
     1ページ目は、書類の種類が決まっていればその種類の表題の言葉で見る。2ページ目からは、何通かまとめた
     スキャンの2通目が別の種類のこともあるので、どの種類の表題の言葉でも見る（書類の種類は1ページ目で決まる）。
-    ただし2ページ目からは、表題の言葉で終わる行だけにし、読点・句点のある文の行は表題にしない
-    （続きのページの本文や欄の見出しを表題と取り違えない）。
+    ただし2ページ目からは、表題の言葉で終わる行だけにし、読点・句点のある文の行と、人名・屋号らしい語
+    （辞書の固有名詞、辞書にない語）のある行は表題にしない（続きのページの本文・欄の見出し・署名欄を
+    表題と取り違えない）。
     """
     n = line.norm
     if not n or len(n) > TITLE_MAX_CHARS:
@@ -143,7 +144,11 @@ def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: t
     if "、" in n or "。" in n:
         return False
     keys = tuple(all_titles) + (doc_type.title_keywords if doc_type else ())
-    return any(n.endswith(k) for k in keys) or tail
+    if not (any(n.endswith(k) for k in keys) or tail):
+        return False
+    # 続きのページの上のほうには署名欄や表の行がある。「鷺沼里美　連帯保証人」「汐見商店　振込」のように
+    # 名前が前にあり表題の言葉で終わる行を表題にしない（中の名前は黒くならないため）。辞書が読めなければ黒のまま
+    return not _has_name_like_word(n)
 
 
 def _char_height(line: Line) -> float:
@@ -163,17 +168,22 @@ def _title_like(n: str) -> bool:
     ひらがなだけでは表題とみない（「みどり商店」「やまだたろう」のような屋号・名前が辞書で拾えないため）。"""
     if not RE_TITLE_LIKE_TAIL.search(n):
         return False
+    return not _has_name_like_word(n)
+
+
+def _has_name_like_word(n: str) -> bool:
+    """人名・屋号らしい語（辞書の固有名詞、辞書にない語。数詞は除く）があるか。辞書が読めなければ、あるとみる。"""
     try:
         from .detect import _sudachi
 
         tok = _sudachi()
     except Exception:
-        return False
+        return True
     for m in tok.tokenize(n):
         pos = m.part_of_speech()
         if pos[1] == "固有名詞" or (m.is_oov() and pos[1] != "数詞"):
-            return False
-    return True
+            return True
+    return False
 
 
 def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:

@@ -172,6 +172,7 @@ class MainWindow(QMainWindow):
         self._loader = None
         self._load_token = 0
         self._work_dir: Path | None = None  # Wordから変換したPDFを置く一時フォルダ
+        self._closing = False
         self.ocr_cache = document.OcrCache()  # 開いている間だけ、読んだ結果を覚える（ディスクには残さない）
         warmup.warm_up(self.ocr_engine)  # モデルと辞書を裏で先に読んでおく（最初のファイルの待ちを減らす）
 
@@ -405,6 +406,9 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
 
     def _loaded(self, token: int, res: Loaded | None, err: str, work_dir: Path):
+        if self._closing:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            return
         if token != self._load_token or res is None:
             shutil.rmtree(work_dir, ignore_errors=True)
             if token == self._load_token and err != CANCELLED:
@@ -437,10 +441,14 @@ class MainWindow(QMainWindow):
             self._work_dir = None
 
     def closeEvent(self, e):
+        self._closing = True  # このあとに届く読み込みの結果は使わない（消したファイルを開こうとしない）
         if self._thread is not None:
             if self._loader is not None:
                 self._loader.cancel()  # 残りのページは読まずにやめる（今読んでいるページは読み終える）
             self._thread.wait()  # 読み込みの途中で閉じても落ちないようにする
+            if self._loader is not None:
+                # 読んでいたWordのPDF（黒塗り前）を、読み終えた知らせを待たずに消す（閉じたあとに残らないように）
+                shutil.rmtree(self._loader.work_dir, ignore_errors=True)
         if self._doc is not None:
             self._doc.close()
             self._doc = None
