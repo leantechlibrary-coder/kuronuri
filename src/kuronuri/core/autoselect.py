@@ -1,7 +1,10 @@
 """自動の白抜き：どの行をAIに見せるかを、PCの中だけで決める（外には何も送らない）。
 
 残す行
-- 表題（1ページ目の上のほうの短い行で、書類の名前らしいもの）
+- 表題（どのページでも上のほうの短い行。何通かまとめたスキャンの2通目からの表題もで、書類の名前らしいもの）
+- ページの上のほうのいちばん大きい字の行（ほかの行よりはっきり大きく、短く、表題らしい終わり方のもの。
+  人名・屋号らしい語（辞書の固有名詞や辞書にない語）がある行、住所などの欄の行、印影らしい行は残さない。
+  中の氏名などは白抜きの中で黒く塗る）
 - 日付・金額のある行
 - 本文の段落（条項・番号付きの項目、かなの混ざった長めの行）
 - その書類の種類で必ず書かれる項目（data/doc_types.json）の行。見出しだけの短い行は次の行も残す
@@ -38,7 +41,8 @@ RE_AMOUNT = re.compile(
 RE_AMOUNT_SPAN = re.compile(r"[¥￥]\s*[\d,]+|金?[\d,]+(?:万[\d,]*)?(?:円|万円|千円)")
 RE_CLAUSE = re.compile(r"^(?:第\d+条|第[" + _KANJI_NUM + r"]+条|\(\d+\)|（\d+）|\d+[.．、)]|[①-⑳]|[" + _KANJI_NUM + r"]+[、.．])")
 RE_KANA = re.compile(r"[ぁ-ゖ]")
-TITLE_TAIL = re.compile(r"(?:書|証|証書|契約|通知|明細|証明|目録|覚書|合意書|請書|報告)$")
+# 「〜表」（総括表・一覧表・計算表など）も表題。ただし「代表」「発表」「公表」で終わる行は表題でない
+TITLE_TAIL = re.compile(r"(?:書|証|証書|契約|通知|明細|証明|目録|覚書|合意書|請書|報告|(?<![代発公])表)$")
 
 # 個人の情報が書かれる欄。自動では残さない（白抜きの中で黒くし損ねても漏れないように）
 RE_PERSONAL_FIELD = re.compile(
@@ -73,6 +77,8 @@ SENTENCE_MIN_KANA = 6
 
 BODY_MIN_CHARS = 12
 TITLE_MAX_CHARS = 25
+# いちばん大きい字を表題とみるのは、ページの字のふつうの高さ（中央値）よりこれだけ大きいときだけ
+LARGEST_RATIO = 1.3
 LABEL_MAX_CHARS = 10
 
 
@@ -117,13 +123,192 @@ def is_personal_field(line: Line) -> bool:
 
 
 def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: tuple[str, ...]) -> bool:
+    """どのページでも、上35%の短い行で、表題の言葉があるか表題らしい終わり方（書・証・表など）をする行。
+
+    1ページ目は、書類の種類が決まっていればその種類の表題の言葉で見る。2ページ目からは、何通かまとめた
+    スキャンの2通目が別の種類のこともあるので、どの種類の表題の言葉でも見る（書類の種類は1ページ目で決まる）。
+    どのページでも、人名・屋号らしい語（辞書の固有名詞、辞書にない語）のある行は表題にしない（中の名前が
+    黒くならず見えてしまうため。辞書が読めなければ表題にしない）。2ページ目からは、表題の言葉で終わる行だけにし、
+    読点・句点のある文の行も表題にしない（続きのページの本文・欄の見出し・署名欄を表題と取り違えない）。
+    """
     n = line.norm
-    if page.index != 0 or not n or len(n) > TITLE_MAX_CHARS:
+    if not n or len(n) > TITLE_MAX_CHARS:
         return False
     if line.bbox[1] > page.height * 0.35:
         return False
-    keys = doc_type.title_keywords if doc_type else all_titles
-    return any(k in n for k in keys) or (bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:]))
+    tail = bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:])
+    if page.index == 0:
+        keys = doc_type.title_keywords if doc_type else all_titles
+        # 1ページ目も、人名・屋号らしい語のある行（「汐見商店請求書」）は表題にしない（2026-12-23 Opuさん「黒くします」）
+        return (any(k in n for k in keys) or tail) and not _has_name_like_word(n)
+    # 2ページ目から：表題の言葉で終わる行だけ（「振込先」「ご請求金額　5万円」のような欄の見出しは表題にしない）
+    if "、" in n or "。" in n:
+        return False
+    keys = tuple(all_titles) + (doc_type.title_keywords if doc_type else ())
+    if not (any(n.endswith(k) for k in keys) or tail):
+        return False
+    # 続きのページの上のほうには署名欄や表の行がある。「鷺沼里美　連帯保証人」「汐見商店　振込」のように
+    # 名前が前にあり表題の言葉で終わる行を表題にしない（中の名前は黒くならないため）。辞書が読めなければ黒のまま
+    return not _has_name_like_word(n)
+
+
+def is_named_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: tuple[str, ...]) -> bool:
+    """表題の形（上35%の短い行で、表題の言葉があるか表題らしい終わり方をする）なのに、人名・屋号らしい語が
+    あるので表題にしない行（「汐見商店解雇予告通知書」）。書類の項目の決まりでも残さない（名前が見えるため）。"""
+    n = line.norm
+    if not n or len(n) > TITLE_MAX_CHARS or line.bbox[1] > page.height * 0.35:
+        return False
+    keys = tuple(all_titles) + (doc_type.title_keywords if doc_type else ())
+    shaped = any(k in n for k in keys) or (bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:]))
+    return shaped and _has_name_like_word(n)
+
+
+def _char_height(line: Line) -> float:
+    hs = sorted(b[3] - b[1] for b in line.char_boxes) or [line.height]
+    return hs[len(hs) // 2]
+
+
+# 表題らしい終わり方（いちばん大きい字を表題とみるとき。is_title の TITLE_TAIL より広い）
+RE_TITLE_LIKE_TAIL = re.compile(
+    r"(?:書|証|票|簿|(?<![代発公])表|録|状|届|帳|明細|通知|案内|知らせ|報告|一覧|目録|カード|契約|証明|記録|メモ|"
+    r"お願い|ご挨拶|ご連絡|お詫び)$")
+
+
+def _title_like(n: str) -> bool:
+    """いちばん大きい字の行が表題らしいか。表題らしい終わり方（書・証・届・案内・知らせなど）をし、
+    人名・屋号らしい語（辞書の固有名詞、辞書にない語）がないこと。辞書が読めなければ表題とみない（黒のまま）。
+    ひらがなだけでは表題とみない（「みどり商店」「やまだたろう」のような屋号・名前が辞書で拾えないため）。"""
+    if not RE_TITLE_LIKE_TAIL.search(n):
+        return False
+    return not _has_name_like_word(n)
+
+
+def _has_name_like_word(n: str) -> bool:
+    """人名・屋号らしい語（辞書の固有名詞、辞書にない語。数詞は除く）があるか。辞書が読めなければ、あるとみる。"""
+    try:
+        from .detect import _sudachi
+
+        tok = _sudachi()
+    except Exception:
+        return True
+    for m in tok.tokenize(n):
+        pos = m.part_of_speech()
+        if pos[1] == "固有名詞" or (m.is_oov() and pos[1] != "数詞"):
+            return True
+    return False
+
+
+def largest_text_lines(lines: list[Line], page: PageText) -> set[int]:
+    """ページの上のほう（上35%）で、字がいちばん大きい行（の番号）。ほかの行よりはっきり大きく、短く、
+    表題らしい行だけ（_title_like）。
+
+    文字の層で表題の言葉が拾えない書類（「ご案内」など一覧にない名前）でも表題を残すため。
+    大きさが同じくらいなら（はっきり大きくなければ）何も返さない。大きく書いた名前や屋号は残さない。
+    """
+    if len(lines) < 2:
+        return set()
+    hs = [_char_height(ln) for ln in lines]
+    top = max(hs)
+    usual = sorted(hs)[len(hs) // 2]
+    if usual <= 0 or top < usual * LARGEST_RATIO:
+        return set()
+    return {i for i, (ln, h) in enumerate(zip(lines, hs))
+            if h >= top * 0.9 and 3 <= len(ln.norm) <= TITLE_MAX_CHARS and ln.bbox[1] <= page.height * 0.35
+            and not _looks_like_seal(ln, lines) and _title_like(ln.norm)}
+
+
+# 字間のあいた表題（「領　収　書」）。OCRは字の間が広いと1字ずつ別の行に読むので、つないで表題か確かめる
+SPACED_MAX_CHARS = 2  # 1つの行が2字までなら、字間のあいた表題の1字とみる
+SPACED_MAX_GAP = 5.0  # 字の間は字の高さの5倍まで
+SPACED_HEIGHT_RATIO = 0.75  # 字の高さがこの割合より違えば別の字
+SPACED_CENTER_TOL = 0.3  # 縦の真ん中のずれは字の高さの3割まで
+
+
+def _same_row(a: Line, b: Line) -> bool:
+    ha, hb = _char_height(a), _char_height(b)
+    if min(ha, hb) <= 0 or min(ha, hb) < max(ha, hb) * SPACED_HEIGHT_RATIO:
+        return False
+    ca, cb = (a.bbox[1] + a.bbox[3]) / 2, (b.bbox[1] + b.bbox[3]) / 2
+    return abs(ca - cb) <= max(ha, hb) * SPACED_CENTER_TOL
+
+
+def spaced_title_groups(lines: list[Line], page: PageText) -> list[list[int]]:
+    """ページの上のほう（上35%）で、同じ高さに同じ大きさで並ぶ1〜2字の行のまとまりのうち、
+    つなぐと表題になるもの（行の番号を左から順に）。
+
+    つないだ字が表題らしい終わり方（書・証・表など）をし、人名・屋号らしい語がなく（_title_like）、
+    欄の見出し（「氏　名」「住　所」）でないときだけ。名前を字間をあけて書いたものは表題にしない。
+    同じ高さにほかの長い行が挟まっていたら、そこで切る。
+    """
+    limit = page.height * 0.35
+    short = [i for i, ln in enumerate(lines)
+             if 1 <= len(ln.norm) <= SPACED_MAX_CHARS and ln.bbox[1] <= limit]
+    used: set[int] = set()
+    out: list[list[int]] = []
+    for i in short:
+        if i in used:
+            continue
+        row = sorted((j for j in range(len(lines)) if _same_row(lines[i], lines[j])),
+                     key=lambda j: lines[j].bbox[0])
+        group: list[int] = []
+        for j in row:
+            ln = lines[j]
+            if j in used or len(ln.norm) > SPACED_MAX_CHARS or ln.bbox[1] > limit:
+                if len(group) >= 2:
+                    out.append(group)
+                group = []
+                continue
+            if group:
+                prev = lines[group[-1]]
+                gap = ln.bbox[0] - prev.bbox[2]
+                if gap < 0 or gap > SPACED_MAX_GAP * max(_char_height(prev), _char_height(ln)):
+                    if len(group) >= 2:
+                        out.append(group)
+                    group = []
+            group.append(j)
+        if len(group) >= 2:
+            out.append(group)
+        for g in out:
+            used.update(g)
+        used.add(i)
+    return [g for g in out if _spaced_title_ok(lines, g)]
+
+
+def _spaced_title_ok(lines: list[Line], group: list[int]) -> bool:
+    joined = "".join(lines[i].norm for i in group)
+    if not 2 <= len(joined) <= TITLE_MAX_CHARS:
+        return False
+    if RE_PERSONAL_FIELD.search(joined) or RE_PARTY_HEAD.search(joined) or RE_SEAL.search(joined):
+        return False
+    return _title_like(joined)
+
+
+def spaced_titles(lines: list[Line], page: PageText) -> list[str]:
+    """字間のあいた表題をつないだ文字（書類の種類を当てるのに使う）。"""
+    return ["".join(lines[i].norm for i in g) for g in spaced_title_groups(lines, page)]
+
+
+RE_SEAL = re.compile(r"(?:之印|印|㊞)$")
+
+
+def _looks_like_seal(line: Line, lines: list[Line]) -> bool:
+    """印影（角印・丸印）をOCRで読んだらしい行か。印は字が大きく、四角か縦長にまとまるので、表題と取り違えやすい。
+
+    横書きの表題は横に長い（幅が高さの1.5倍以上）。それより四角い行、「〜之印」で終わる行、
+    ほかの行と重なる行（OCRが印の字を重なった何行かに読む）は表題とみない。
+    """
+    x0, y0, x1, y1 = line.bbox
+    if (x1 - x0) < (y1 - y0) * 1.5 or RE_SEAL.search(line.norm):
+        return True
+    for other in lines:
+        if other is line:
+            continue
+        a0, b0, a1, b1 = other.bbox
+        dx = min(x1, a1) - max(x0, a0)
+        dy = min(y1, b1) - max(y0, b0)
+        if dx > 0 and dy > (y1 - y0) * 0.2:
+            return True
+    return False
 
 
 def is_body(line: Line) -> bool:
@@ -136,6 +321,8 @@ def is_body(line: Line) -> bool:
 def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
                all_titles: tuple[str, ...] = ()) -> list[Pick]:
     picks: dict[int, str] = {}
+    largest = largest_text_lines(lines, page)
+    spaced = {i for g in spaced_title_groups(lines, page) for i in g}
 
     def put(i: int, reason: str):
         picks.setdefault(i, reason)
@@ -149,11 +336,15 @@ def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
             continue
         if is_title(line, page, doc_type, all_titles):
             put(i, "表題")
+        elif i in largest:
+            put(i, "表題（いちばん大きい字）")
+        elif i in spaced:
+            put(i, "表題（字間のあいた字）")
         if RE_DATE.search(n):
             put(i, "日付")
         if RE_AMOUNT.search(n):
             put(i, "金額")
-        if doc_type:
+        if doc_type and not is_named_title(line, page, doc_type, all_titles):
             for item in doc_type.items:
                 if item.matches(n):
                     put(i, item.label)

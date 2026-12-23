@@ -19,12 +19,23 @@ def main() -> int:
     from .ui.main_window import MainWindow
 
     app = QApplication(sys.argv)
+    _enlarge_font(app)
     _install_excepthook()
     win = MainWindow()
     win.show()
     if len(sys.argv) > 1:
         win.load(Path(sys.argv[1]))
     return app.exec()
+
+
+BASE_FONT_PT = 12  # 老眼でも読みやすいよう、Windows の既定（9pt）より大きくする
+
+
+def _enlarge_font(app) -> None:
+    font = app.font()
+    if font.pointSizeF() < BASE_FONT_PT:
+        font.setPointSizeF(BASE_FONT_PT)
+        app.setFont(font)
 
 
 def _install_excepthook() -> None:

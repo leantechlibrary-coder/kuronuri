@@ -11,7 +11,7 @@ from kuronuri.core import doctypes
 
 NEW_CASES = {
     "kotsujiko": {"jiko_shomei", "jiko_jokyo", "shindansho", "shinryo_meisai", "kyugyo_songai",
-                  "shuri_mitsumori", "ryoshusho"},
+                  "shuri_mitsumori", "ryoshusho", "songai_ichiran"},
     "rikon_konpi": {"koseki", "gensen", "kazei", "kakutei", "kyuyo_meisai", "tsucho_furikomi"},
     "isan_bunkatsu": {"koseki", "igonsho", "zandaka", "toki_jiko", "hyoka_shomei", "tsucho_furikomi"},
     "rodo": {"rodo_joken", "kyuyo_meisai", "time_card", "shugyo_kisoku", "chingin_daicho", "kaiko_tsuchi",
@@ -36,7 +36,7 @@ def test_new_case_types_have_their_documents_and_sources(case_id):
 def test_every_new_doc_type_has_a_source_url():
     # AGENTS.md: doc_types.json の項目には出典のURLをつける
     cat = doctypes.load()
-    assert len(NEW_DOCS) == 19
+    assert len(NEW_DOCS) == 20  # 19種類＋損害額の一覧表・総括表（2026-12-23）
     for doc_id in NEW_DOCS:
         d = cat.doc(doc_id)
         assert d is not None, doc_id

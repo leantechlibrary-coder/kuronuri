@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-20",
+  "updated": "2026-12-23",
   "about": "事件類型ごとによく出る書類と、その書類に必ず書かれる項目。kuronuri の自動の白抜きが読む。keywords は正規表現（NFKCで全角半角をそろえた行に当てる）。読みやすい版は docs/doc_types.md。",
   "case_types": [
     {
@@ -63,8 +63,8 @@
       "id": "kotsujiko",
       "name": "交通事故に基づく損害賠償請求（人損・物損）",
       "book": "街弁でよく扱う類型（『紛争類型別の要件事実』の章立てにはない）",
-      "documents": ["jiko_shomei", "jiko_jokyo", "shindansho", "shinryo_meisai", "kyugyo_songai", "shuri_mitsumori", "ryoshusho"],
-      "sources": ["mlit_jibaiseki", "jsdc_jiko", "courts_kushiro_jinson", "courts_kushiro_busson"]
+      "documents": ["jiko_shomei", "jiko_jokyo", "shindansho", "shinryo_meisai", "kyugyo_songai", "shuri_mitsumori", "ryoshusho", "songai_ichiran"],
+      "sources": ["mlit_jibaiseki", "jsdc_jiko", "courts_kushiro_jinson", "courts_kushiro_busson", "courts_kotsu_shoshiki"]
     },
     {
       "id": "rikon_konpi",
@@ -87,6 +87,13 @@
       "documents": ["rodo_joken", "kyuyo_meisai", "time_card", "shugyo_kisoku", "chingin_daicho", "kaiko_tsuchi", "kaiko_riyu"],
       "sources": ["courts_roudou_tokyo", "courts_chingin", "shiga_joken"]
     }
+  ],
+  "categories": [
+    {"id": "g_kinsen", "name": "金銭・契約", "case_types": ["baibai", "kashikin", "yuzuriuke", "ukeoi", "dosan"]},
+    {"id": "g_fudosan", "name": "不動産", "case_types": ["shoyuken_akewatashi", "chintai_akewatashi", "toki"]},
+    {"id": "g_kotsujiko", "name": "交通事故", "case_types": ["kotsujiko"]},
+    {"id": "g_kaji", "name": "家事", "case_types": ["rikon_konpi", "isan_bunkatsu"]},
+    {"id": "g_rodo", "name": "労働", "case_types": ["rodo"]}
   ],
   "doc_types": [
     {
@@ -392,6 +399,17 @@
       "sources": ["daylight_kyugyo", "mlit_jibaiseki"]
     },
     {
+      "id": "songai_ichiran",
+      "name": "損害額の一覧表・総括表",
+      "title_keywords": ["損害賠償額総括表", "損害額総括表", "損害額一覧表", "損害一覧表", "損害賠償額計算書", "損害額計算書", "治療費等集計表"],
+      "items": [
+        {"label": "損害の費目（治療費・休業損害・慰謝料・逸失利益など）", "keywords": ["治療費", "通院", "入院", "休業損害", "慰謝料", "逸失利益", "修理費", "評価損", "代車"]},
+        {"label": "既払金・過失相殺", "keywords": ["既払", "過失", "損益相殺", "てん補"]},
+        {"label": "合計・請求額", "keywords": ["合計", "小計", "請求額", "損害額"]}
+      ],
+      "sources": ["courts_kotsu_shoshiki"]
+    },
+    {
       "id": "shuri_mitsumori",
       "name": "修理見積書（車両）",
       "title_keywords": ["修理見積", "見積書", "御見積", "お見積"],
@@ -615,6 +633,7 @@
     "daylight_kyugyo": {"title": "デイライト法律事務所「休業損害証明書とは」", "url": "https://www.daylight-law.jp/accident/qa/qa390/"},
     "courts_kushiro_jinson": {"title": "釧路地裁 交通事故（人損）調停申立書の書式", "url": "https://www.courts.go.jp/kushiro/vc-files/kushiro/2020/04_14_koutsujikojinson_syo.pdf"},
     "courts_kushiro_busson": {"title": "釧路地裁 交通事故（物損）調停申立書の書式", "url": "https://www.courts.go.jp/kushiro/vc-files/kushiro/2020/04_13_koutsujikobusson_syo.pdf"},
+    "courts_kotsu_shoshiki": {"title": "裁判所「民事訴訟（交通事件）で使う書式」（損害額の一覧表の共通書式）", "url": "https://www.courts.go.jp/saiban/syosiki/syosiki_minzi_sosyou_koutu/index.html"},
     "courts_rikon": {"title": "裁判所「夫婦関係調整調停（離婚）」", "url": "https://www.courts.go.jp/saiban/syurui/syurui_kazi/kazi_07_01/index.html"},
     "courts_konpi": {"title": "裁判所「婚姻費用の分担請求調停」", "url": "https://www.courts.go.jp/saiban/syurui/syurui_kazi/kazi_07_03/index.html"},
     "courts_konpi_osaka": {"title": "大阪家庭裁判所「婚姻費用の分担請求調停」", "url": "https://www.courts.go.jp/osaka/saiban/koninhiyou/index.html"},

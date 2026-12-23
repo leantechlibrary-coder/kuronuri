@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import re
-from functools import lru_cache
+import threading
 from typing import Protocol
 
 _SPACE_RE = re.compile(r"[ 　]+")
@@ -67,8 +67,23 @@ class SpaceOnlySplitter:
         return split_by_space(full_name)
 
 
-@lru_cache(maxsize=1)
+_TOKENIZER_LOCK = threading.Lock()
+
+
 def _tokenizer():
+    """辞書（SudachiPy）。起動時の先読み（warmup）と読み込みが同時に呼んでも1回だけ読む。"""
+    global _TOKENIZER
+    with _TOKENIZER_LOCK:
+        if _TOKENIZER is None:
+            # 読めたときだけ覚える（一度読めなかったら、次に呼んだときにもう一度読む）
+            _TOKENIZER = _load_tokenizer()
+        return _TOKENIZER
+
+
+_TOKENIZER = None
+
+
+def _load_tokenizer():
     try:
         from sudachipy import Dictionary, SplitMode
     except ImportError:
