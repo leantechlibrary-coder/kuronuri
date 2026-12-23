@@ -119,3 +119,11 @@ def test_first_page_titles_without_names_are_still_kept():
     for text in ("請求書", "金銭消費貸借契約書", "領収書", "全部事項証明書", "損害賠償額総括表", "通知書"):
         page = _page([(200, 60, text, 20, 0)] + BODY)
         assert autoselect.is_title(lines_of(page)[0], page, None, _all_titles()), text
+
+
+def test_named_title_line_is_not_kept_by_a_document_item_either():
+    """「汐見商店解雇予告通知書」は、解雇予告通知書の項目（通知日など）の決まりでも白く残さない。"""
+    cat = doctypes.load()
+    for doc_id, text in (("kaiko_tsuchi", "汐見商店解雇予告通知書"), ("songai_ichiran", "山田太郎損害額一覧表")):
+        page = _page([(150, 60, text, 20, 0)] + BODY)
+        assert lines_of(page)[0].norm not in _keeps(page, cat.doc(doc_id), _all_titles()), text

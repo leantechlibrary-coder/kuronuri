@@ -106,6 +106,7 @@ def test_ocr_failure_message_is_shown(qtbot, scan3, monkeypatch):
     qtbot.wait(50)
     assert win.analysis is None
     assert warned and "架空の失敗" in str(warned[0])
+    assert "読んでいます" not in win.statusBar().currentMessage()  # 進み具合を残さない
 
 
 def test_closing_removes_the_work_folder_of_the_file_being_read(qtbot, scan3):

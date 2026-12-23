@@ -400,11 +400,12 @@ class MainWindow(QMainWindow):
 
         def show_progress(i: int, n: int) -> None:
             text = f"読んでいます（{min(i + 1, n)}/{n}ページ）"
+            # 読み込みの画面が見えないときのために、下の欄にも出す。setValue は画面の出来事を処理するので
+            # （読み込みの終わりの知らせが先に来ることがある）、下の欄と文を先に書き、setValue は最後にする
+            self.statusBar().showMessage(f"{loader.path.name}：{text}")
+            dlg.setLabelText(text)
             dlg.setMaximum(n)
             dlg.setValue(i)
-            dlg.setLabelText(text)
-            # 読み込みの画面が見えないときのために、下の欄にも出す
-            self.statusBar().showMessage(f"{loader.path.name}：{text}")
 
         loader.progress.connect(show_progress)
         thread = QThread(self)
@@ -423,6 +424,8 @@ class MainWindow(QMainWindow):
             self._thread.deleteLater()
         self._thread = self._loader = None
         self._set_busy(False)
+        if not self._closing:
+            self._update_status()  # 読めなかったときも、下の欄に進み具合を残さない
 
     def _loaded(self, token: int, res: Loaded | None, err: str, work_dir: Path):
         if self._closing:

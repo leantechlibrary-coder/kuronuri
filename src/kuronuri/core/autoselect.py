@@ -152,6 +152,17 @@ def is_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: t
     return not _has_name_like_word(n)
 
 
+def is_named_title(line: Line, page: PageText, doc_type: DocType | None, all_titles: tuple[str, ...]) -> bool:
+    """表題の形（上35%の短い行で、表題の言葉があるか表題らしい終わり方をする）なのに、人名・屋号らしい語が
+    あるので表題にしない行（「汐見商店解雇予告通知書」）。書類の項目の決まりでも残さない（名前が見えるため）。"""
+    n = line.norm
+    if not n or len(n) > TITLE_MAX_CHARS or line.bbox[1] > page.height * 0.35:
+        return False
+    keys = tuple(all_titles) + (doc_type.title_keywords if doc_type else ())
+    shaped = any(k in n for k in keys) or (bool(TITLE_TAIL.search(n)) and not RE_KANA.search(n[-3:]))
+    return shaped and _has_name_like_word(n)
+
+
 def _char_height(line: Line) -> float:
     hs = sorted(b[3] - b[1] for b in line.char_boxes) or [line.height]
     return hs[len(hs) // 2]
@@ -333,7 +344,7 @@ def pick_lines(lines: list[Line], page: PageText, doc_type: DocType | None,
             put(i, "日付")
         if RE_AMOUNT.search(n):
             put(i, "金額")
-        if doc_type:
+        if doc_type and not is_named_title(line, page, doc_type, all_titles):
             for item in doc_type.items:
                 if item.matches(n):
                     put(i, item.label)
